@@ -1,7 +1,17 @@
 <!doctype html>
 <!--
+  本次修复
+  1. 触屏工具栏闲置后保持 55% 不透明度；桌面首次点击隐藏按钮只唤醒工具栏。
+  2. 暗号正确后启动音乐并直接进入开场；普通贺卡仍需点击开启。
+  3. 暗号输入改为明文且禁用自动完成。
+  4. 制作弹窗使用 4px 半透明金色滚动条。
+  5. 手机雪花放大 1.8 倍并提亮，数量不变。
+  6. 运动权限提示只在主动开启飘雪且授权失败后出现。
+  手势兼容：同站点按需加载，校正镜像坐标，稳定主手、手腕和指尖追踪。
+
   圣诞星笺 · 单文件网页。直接打开即可，Three.js 有内置备用版本，在线时可加载 Google 字体。
   可调参数集中在下方 CONFIG 中
+  手势组件、WASM 和模型优先从贺卡站点按需加载，保留外部源备用。
   手势设置（CONFIG）confidence 0.7 · holdMs 300 · cooldownMs 1200
   heartDistance 0.08 · desktopHz 25 · mobileHz 15 · DEBUG true 打印手势和置信度
   photoSize 180 px · photoWeight 0.7（原色占比） · hold 6 秒 · develop 2.5 秒（显影时长）
@@ -141,7 +151,7 @@ textarea{min-height:82px;max-height:24vh}
 .switch{display:flex;align-items:center;gap:9px;cursor:pointer}
 #useLock{width:17px;height:17px;margin:0;accent-color:var(--gold)}
 #fields small{color:#c0c7d2;letter-spacing:0}
-body[data-state=locked] .gate{display:none}
+body[data-state=locked] .gate,body.unsealed .gate{display:none}
 body[data-state=intro] .gate{animation:showGate 1s ease}
 @keyframes showGate{from{opacity:0}}
 body[data-state=morphing] #world{pointer-events:none}
@@ -155,7 +165,7 @@ body[data-state=morphing] #world{pointer-events:none}
 #legend{position:absolute;text-align:center;left:10%;width:80%;opacity:0;pointer-events:none;transition:opacity .7s ease;letter-spacing:.12em;line-height:1.55;text-wrap:balance;font-size:clamp(14px,1.4vw,21px);overflow-wrap:anywhere;text-shadow:0 1px 10px #000}
 #legend.visible{opacity:1}
 body.remember #world{pointer-events:auto;cursor:crosshair}
-body.remember nav,body.remember #make{pointer-events:none}
+body.remember nav,body.remember #make{pointer-events:auto}
 @media(max-width:350px){nav{gap:6px}}
 
 #hands{width:auto!important;border-radius:24px!important;padding:0 14px;gap:7px;white-space:nowrap}
@@ -186,6 +196,21 @@ body.handsEnabled #top{visibility:visible;opacity:1}
  #hands span{display:none}
 }
 
+/* 固定画布和交互层的顺序；桌面完全淡出后仍由工具栏承接首次点击。 */
+#world{z-index:0}
+.veil,#grain,#letter,#legend,#from,#cameraBubble{z-index:1;pointer-events:none}
+.tools{z-index:3;pointer-events:none}
+.shown .tools,.shown .tools button{pointer-events:auto;visibility:visible}
+.shown.idle.touchUI .tools{opacity:.55}
+#toast{z-index:4}
+#editor{scrollbar-width:thin;scrollbar-color:rgba(245,217,160,.25) transparent}
+#editor:hover{scrollbar-color:rgba(245,217,160,.45) transparent}
+#editor::-webkit-scrollbar{width:4px}
+#editor::-webkit-scrollbar-track{background:transparent}
+#editor::-webkit-scrollbar-thumb{background:rgba(245,217,160,.25);border-radius:12px}
+#editor::-webkit-scrollbar-thumb:hover{background:rgba(245,217,160,.45)}
+@supports selector(::-webkit-scrollbar){#editor,#editor:hover{scrollbar-color:auto;scrollbar-width:auto}}
+
 </style>
 </head>
 <body>
@@ -205,7 +230,7 @@ body.handsEnabled #top{visibility:visible;opacity:1}
 <form id="seal" autocomplete="off">
 <div id="dear"></div>
 <h2 id="question"></h2>
-<input id="guess" type="password" maxlength="256" aria-label="暗号" placeholder="输入暗号" autocomplete="off" required>
+<input id="guess" type="text" maxlength="256" aria-label="暗号" placeholder="输入暗号" autocomplete="off" required>
 <div id="feedback" role="status"></div>
 <button id="unlock" type="submit" disabled>解锁</button>
 <div id="clue" aria-live="polite"></div>
@@ -358,7 +383,7 @@ try{
 const card={to:clean(String(config.to||''),16),from:clean(String(config.from||''),16),msg:lock?'':clean(String(config.msg||''),48)};
 let privateMedia={photo:config.photo||'',photoCaption:config.photoCaption||''};
 let state;
-const flow={locked:['intro'],intro:['opening'],opening:['idle'],idle:['morphing'],morphing:['idle','morphing']};
+const flow={locked:['opening'],intro:['opening'],opening:['idle'],idle:['morphing'],morphing:['idle','morphing']};
 function transition(next){
  if(state&&!flow[state].includes(next))throw Error('Invalid card transition');
  state=next;body.dataset.state=state;
@@ -478,6 +503,25 @@ function grain(){
  for(let i=0;i<a.length;i+=4){a[i]=a[i+1]=a[i+2]=ran()*210;a[i+3]=255}
  g.putImageData(pixels,0,0)
 }
+const touchUI=touch||'ontouchstart' in window||matchMedia('(pointer: coarse)').matches;
+body.classList.toggle('touchUI',touchUI);
+let wakeOnly=null;
+window.addEventListener('pointerdown',e=>{
+ wakeOnly=null;
+ if(touchUI||!body.classList.contains('idle')||!body.classList.contains('shown')||editor.open||how.open)return;
+ const group=e.target.closest('.tools');
+ if(!group||Number(getComputedStyle(group).opacity)>.04)return;
+ wakeOnly=group;
+ showUI();e.preventDefault();e.stopImmediatePropagation();
+},true);
+window.addEventListener('click',e=>{
+ if(wakeOnly&&e.detail&&wakeOnly.contains(e.target)){
+  e.preventDefault();e.stopImmediatePropagation()
+ }
+ wakeOnly=null
+},true);
+window.addEventListener('pointercancel',()=>{wakeOnly=null});
+
 let idleTimer,noticeTimer;
 function showUI(){
  body.classList.remove('idle');clearTimeout(idleTimer);
@@ -499,7 +543,7 @@ for(const d of [editor,how]){
  d.onclick=e=>{if(e.target===d){const b=d.getBoundingClientRect();if(e.clientX<b.left||e.clientX>b.right||e.clientY<b.top||e.clientY>b.bottom)d.close()}}
 }
 $('#guideOpen').onclick=()=>how.showModal();
-$('#make').onclick=()=>{if(body.classList.contains('remember'))return;showCard();$('#link').hidden=true;$('#status').textContent='';editor.showModal()};
+$('#make').onclick=()=>{showCard();$('#link').hidden=true;$('#status').textContent='';editor.showModal()};
 editor.addEventListener('close',()=>{answers.value=''});
 form.oninput=()=>{$('#status').textContent='';$('#link').hidden=true};
 async function copyURL(url){
@@ -574,7 +618,7 @@ function createMusic() {
       suspendTimer = setTimeout(() => ctx.suspend().catch(() => {}), 190);
     }
   }
-  function start() {
+  function prime() {
     if (!ctx) {
       const Audio = window.AudioContext || window.webkitAudioContext;
       if (!Audio) return false;
@@ -589,6 +633,12 @@ function createMusic() {
         analyser.connect(volume).connect(ctx.destination);
       } catch { ctx = null; return false; }
     }
+    // 点击事件中静音唤醒音频上下文，解密成功才调度音符。
+    if(ctx.state==='suspended')ctx.resume().catch(()=>{});
+    return true
+  }
+  function start(){
+    if(!prime())return false;
     enabled = true;
     visibility(document.hidden);
     return enabled;
@@ -610,7 +660,7 @@ function createMusic() {
     level += (target - level) * (target > level ? .35 : .085);
     return level;
   }
-  return {start, toggle, energy, get enabled() { return enabled; }, visibility};
+  return {prime,start, toggle, energy, get enabled() { return enabled; }, visibility};
 }
 
 // 必须在用户点击事件中直接调用，iOS 才能弹出运动传感器授权请求。
@@ -618,15 +668,14 @@ let motionListening = false, motionPending = false;
 async function enableShake(onShake, onStatus = () => {}) {
   if (motionListening || motionPending) return motionListening;
   const Motion = window.DeviceMotionEvent;
-  if (!Motion || (!navigator.maxTouchPoints && !matchMedia('(pointer:coarse)').matches)) {
-    onStatus('此设备不支持摇一摇，可点击雪花开启飘雪');
+  if (!Motion || !touchUI) {
     return false;
   }
   motionPending = true;
   try {
     if (typeof Motion.requestPermission === 'function' &&
         await Motion.requestPermission() !== 'granted') {
-      onStatus('未授权运动感应，仍可点击雪花开启飘雪');
+      onStatus();
       return false;
     }
     let x, y, z, previous = -Infinity, lastPeak = -Infinity, cooldown = 0;
@@ -648,7 +697,7 @@ async function enableShake(onShake, onStatus = () => {}) {
     motionListening = true;
     return true;
   } catch {
-    onStatus('无法使用运动感应，可点击雪花开启飘雪');
+    onStatus();
     return false;
   } finally {
     motionPending = false;
@@ -692,8 +741,8 @@ function createEffects(THREE, scene, camera, mobile) {
         xy.y = 1.08-2.16*fract(seed.y+fall);
         xy.x = seed.x*2.28-1.14+(.056*sin(.46*fxTime+seed.y*TAU)
           +.03*cos(fxTime*.64+seed.z*TAU))/fxAspect;
-        diameter = 2.6+seed.z*4.3;
-        tint = ice*fxSnow*(.09+.17*seed.z)*(.85+.15*sin(fxTime+phase));
+        diameter = (2.6+seed.z*4.3)*${mobile?"1.8":"1.0"};
+        tint = ice*fxSnow*${mobile?"1.65":"1.0"}*(.09+.17*seed.z)*(.85+.15*sin(fxTime+phase));
       #elif FX_TYPE == 2
         float age = fxBurst-.14*seed.z-.32*trail;
         float u = age/(1.95+.72*seed.y);
@@ -1044,7 +1093,7 @@ async function launch(){
  let prevTree=0,prevName=0,burstAt=-10,shakeAt=-10,live=false,prevTime=0,frameId;
  let press=null,charging=false,heat=0,dragging=false,releaseAt=-10,orbitGain=0,tilt=0;
  let touchIndex=0,touchTime=-10,snowing=false,starCount=0,lastStar=-100,holdTimer;
- let permissionNote='',nameCache='',alignFrom=0,alignTo=0;
+ let nameCache='',alignFrom=0,alignTo=0;
  const active=new Set();
 const memoryButton=$('#memory'),legend=$('#legend');
 const photoPositions=new Float32Array(3*N),photoColors=new Float32Array(3*N),distanceDelay=new Float32Array(N);
@@ -1110,6 +1159,7 @@ function leg(a,b){
  geo.attributes.startPos.needsUpdate=geo.attributes.targetPos.needsUpdate=true
 }
 memoryButton.onclick=()=>{
+ if(memory){leaveMemory();return}
  if(state!=='idle'||!prepared||editor.open)return;
  transition('morphing');body.classList.add('remember');cancelPress();orbit.enabled=false;
  memory={time:t,phase:-1,angle:orbit.getAzimuthalAngle(),oldAngle:points.rotation.y,
@@ -1198,7 +1248,18 @@ function remember(){
   for(const b of all('nav button'))b.setAttribute('aria-pressed',String(Number(b.dataset.shape)===next));
   starCount=0;
  }
- for(const b of all('nav [data-shape]'))b.onclick=()=>morph(Number(b.dataset.shape));
+ // 切换按钮始终可用。回忆播放时，先复位镜头和照片着色，再处理请求。
+ function leaveMemory(){
+  if(!memory)return;
+  memory=null;shape=0;changeAt=t-CONFIG.morph;alignFrom=alignTo=points.rotation.y;
+  leg(shapes[0],shapes[0]);U.uProgress.value=1;U.uTree.value=1;U.uName.value=U.uColorMix.value=0;
+  U.uPhotoPhase.value=-1;legend.classList.remove('visible');body.classList.remove('remember');
+  transition('idle');orbit.enabled=true;releaseAt=t;orbitGain=0;
+  for(const b of all('nav button'))b.setAttribute('aria-pressed',String(b.dataset.shape==='0'))
+ }
+ $('#make').addEventListener('click',leaveMemory,true);
+
+ for(const b of all('nav [data-shape]'))b.onclick=()=>{leaveMemory();morph(Number(b.dataset.shape))};
  form.onsubmit=async e=>{
   e.preventDefault();
   if(await produce(e.submitter===$('#export'))){
@@ -1210,7 +1271,12 @@ function remember(){
   nameCache='';if(shape===3)morph(3,true);fit()
  });
  function snow(on){snowing=on;fx.snow(on);$('#snow').setAttribute('aria-pressed',String(on))}
- $('#snow').onclick=()=>snow(!snowing);
+ $('#snow').onclick=()=>{
+  snow(!snowing);
+  if(snowing&&touchUI&&typeof window.DeviceMotionEvent?.requestPermission==='function'){
+   enableShake(shake,()=>{if(snowing)notice('摇一摇需要授权，已为你开启飘雪 ❄',3000)})
+  }
+ };
  $('#sound').onclick=()=>{$('#sound').setAttribute('aria-pressed',String(music.toggle()))};
  $('#shakeGuide').hidden=!mobile;
  function shake(){snow(true);shakeAt=t}
@@ -1305,7 +1371,9 @@ function paintLock(t){
 function accept(secret,animate){
  card.msg=secret.msg;privateMedia={photo:secret.photo||'',photoCaption:secret.photoCaption||''};
  previewMedia();prepareMedia();showCard();fit();guess.value='';unlock.disabled=true;guess.disabled=true;
- if(!animate){transition('intro');return}
+ body.classList.add('unsealed');start(true,animate);
+ if(!animate)return;
+ $('#lockView').hidden=false;$('#mist').hidden=false;
  const r=seal.getBoundingClientRect();
  dust=Array.from({length:mobile?500:1100},()=>{
   const x=ran()-.5,y=ran()-.5;
@@ -1329,7 +1397,7 @@ async function prepareLock(){
 seal.onsubmit=async e=>{
  e.preventDefault();
  if(state!=='locked'||unlock.disabled)return;
- unlock.disabled=true;const value=norm(guess.value);feedback.textContent='正在解锁…';
+ unlock.disabled=true;music.prime();const value=norm(guess.value);feedback.textContent='正在解锁…';
  for(const [i,entry] of lock.entries.entries()){
   let raw,secret;
   try{raw=await derive(value,bytes(entry.salt));secret=await decrypt(entry,raw)}catch{continue}
@@ -1344,15 +1412,22 @@ seal.onsubmit=async e=>{
 };
 prepareLock();
 
- function start(){
-  if(state!=='intro')return;
+ function start(unsealed=false,play=true){
+  if(unsealed?state!=='locked':state!=='intro')return;
   transition('opening');beginAt=t;
-  $('#sound').setAttribute('aria-pressed',String(music.start()));
-  if(touch){
-   enableShake(shake,s=>{if(state==='idle')notice(s);else permissionNote=s});
+  const playMusic=()=>$('#sound').setAttribute('aria-pressed',String(music.start()));
+  if(play)playMusic();
+  else{
+   // 恢复会话时没有用户手势，等第一次主动操作再启用音频，不展示引导层。
+   const resume=e=>{
+    document.removeEventListener('click',resume,true);
+    if(!e.target.closest('#sound'))playMusic()
+   };
+   document.addEventListener('click',resume,true)
   }
+  if(touchUI&&window.DeviceMotionEvent&&typeof DeviceMotionEvent.requestPermission!=='function')enableShake(shake)
  }
- $('#begin').onclick=start;
+ $('#begin').onclick=()=>start();
 // 手势识别只在点击启用后启动。每次打开拥有独立的资源和取消标记。
 const handControls=(()=>{
  const button=$('#hands'),preview=$('#cameraBubble'),video=$('#cam'),bones=$('#bones'),pen=bones.getContext('2d');
@@ -1405,7 +1480,7 @@ const handControls=(()=>{
  function dismiss(){clearTimeout(helpTimer);help.hidden=true}
  help.querySelector('button').onclick=dismiss;
  function resetPose(){
-  held=candidate=lastLog='';since=0;wristSince=null;tipTarget=null;spread=0;rotation=0;fast=false;dot.visible=false
+  previousWrist=filteredWrist=lastStableTip=tipGoal=null;lastPoint=0;held=candidate=lastLog='';since=0;wristSince=null;tipTarget=null;spread=0;rotation=0;fast=false;dot.visible=false
  }
  function closeTask(task){try{task?.close()}catch{}}
  function stop(){
@@ -1415,7 +1490,7 @@ const handControls=(()=>{
    old.stream?.getTracks().forEach(track=>track.stop());
    closeTask(old.task);old.task=null;old.model=null;old.files=null
   }
-  video.pause();video.srcObject=null;preview.hidden=true;
+  button.querySelector('span').textContent='手势';video.pause();video.srcObject=null;preview.hidden=true;
   pen.clearRect(0,0,240,240);button.classList.remove('busy');button.setAttribute('aria-pressed','false');
   body.classList.remove('handsEnabled');dismiss();resetPose();cooldown.clear();halo.visible=false;haloStart=-10;
   message.classList.remove('visible');showUI()
@@ -1456,25 +1531,56 @@ const handControls=(()=>{
    video.srcObject=stream;video.muted=true;await video.play();
    if(job!==token)return;
    cameraStage=false;
-   token.timeout=setTimeout(()=>fail(token,'手势模型加载超时，请检查网络后重试。'),45000);
-   let vision;
-   try{vision=await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14')}catch{}
-   if(job!==token)return;
-   if(!vision?.GestureRecognizer)vision=await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs');
-   if(job!==token)return;
-   token.GestureRecognizer=vision.GestureRecognizer;
-   const [files,buffer]=await Promise.all([
-    vision.FilesetResolver.forVisionTasks(visionURL+'/wasm'),
-    fetch(modelURL,{signal:token.abort.signal}).then(r=>{if(!r.ok)throw Error('Model download');return r.arrayBuffer()})
-   ]);
-   if(job!==token)return;
-   token.files=files;token.model=new Uint8Array(buffer);
-   await createTask(token,'GPU');
-   if(job!==token)return;
+   const here=new URL('./vision-0.10.14/',location.href).href;
+   const local=location.hostname==='issue637.github.io'||location.hostname==='localhost'||location.hostname==='127.0.0.1';
+   const base=local?here:'https://issue637.github.io/christmas-particle-card/vision-0.10.14/';
+   const embedded=/MicroMessenger|QQ\/|QQBrowser|Qzone/i.test(navigator.userAgent);
+   const sources=local||embedded?[base,null]:[null,base];
+   if(typeof WebAssembly==='undefined')throw Error('wasm unsupported');
+   token.timeout=setTimeout(()=>fail(token,'手势资源下载超时，请在网络稳定时重试。'),90000);
+   let lastError;
+   for(const source of sources){
+    if(job!==token)return;
+    try{
+     token.stage='手势组件';button.querySelector('span').textContent='组件';
+     const vision=source?await import(source+'vision_bundle.mjs'):await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14');
+     if(job!==token)return;
+     token.GestureRecognizer=vision.GestureRecognizer;
+     const wasm=source?source+'wasm':visionURL+'/wasm';
+     token.stage='手势模型';button.querySelector('span').textContent='模型';
+     if(!token.model){
+      const response=await fetch(source?source+'gesture_recognizer.task':modelURL,{signal:token.abort.signal});
+      if(!response.ok)throw Error('HTTP '+response.status);
+      const data=new Uint8Array(await response.arrayBuffer());
+      if(job!==token)return;
+      if(data.length!==8373440||data[2]!==80||data[3]!==75)throw Error('Invalid gesture model');
+      token.model=data
+     }
+     token.stage='识别引擎';button.querySelector('span').textContent='启动';
+     token.files=await vision.FilesetResolver.forVisionTasks(wasm);
+     await createTask(token,'GPU');
+     if(job!==token)return;
+     break
+    }catch(error){
+     if(job!==token)return;
+     lastError=error;
+     if(CONFIG.DEBUG)console.debug('Gesture load failed',token.stage,source||visionURL,error.message);
+     if(source&&token.stage==='识别引擎'&&token.files?.wasmBinaryPath.endsWith('/vision_wasm_internal.wasm')){
+      token.files={wasmLoaderPath:source+'wasm/vision_wasm_nosimd_internal.js',wasmBinaryPath:source+'wasm/vision_wasm_nosimd_internal.wasm'};
+      try{await createTask(token,'CPU');if(job!==token)return;break}catch(e){lastError=e}
+     }
+    }
+   }
+   if(!token.task)throw lastError||Error('Gesture startup');
+   button.querySelector('span').textContent='手势';
+
    clearTimeout(token.timeout);button.classList.remove('busy');preview.hidden=false;
    if(!shown){shown=true;help.hidden=false;helpTimer=setTimeout(dismiss,4000)}
   }catch(e){
-   if(CONFIG.DEBUG)console.debug('Hand startup:',e.name,e.message);if(!cameraStage)fail(token,'手势模型未能加载，请稍后重试。');
+   if(CONFIG.DEBUG)console.debug('Hand startup:',e.name,e.message);if(!cameraStage){
+    const detail=token.stage==='识别引擎'||!token.stage?'此浏览器未能启动识别引擎。请点右上角「…」在系统浏览器打开。':token.stage+'下载失败。请切换网络或在系统浏览器打开。';
+    fail(token,detail)
+   }
    else if(['NotAllowedError','SecurityError','PermissionDeniedError'].includes(e.name))fail(token,'未获摄像头权限，仍可触摸或拖动星光。');
    else if(['NotFoundError','OverconstrainedError','DevicesNotFoundError'].includes(e.name))fail(token,'没有找到摄像头，仍可用手指互动。');
    else fail(token,'摄像头暂时不可用，请关闭占用它的应用后重试。')
@@ -1500,9 +1606,48 @@ const handControls=(()=>{
   if(name==='Closed_Fist'){fast=true;pullAt=t;pullStart=U.uPalm.value;spread=0;burstAt=-10}
   toast(name==='Victory'&&prepared?'剪刀手 · 回忆':text[name]);
  }
+ // 同一帧手部检测顺序会变，沿用离上一次手腕最近的手。
+ let previousWrist=null,wristAt=0,filteredWrist=null,lastPoint=0,lastStableTip=null,tipGoal=null;
+ function primary(list,now){
+  let which=0;
+  if(previousWrist&&now-wristAt<350&&list.length>1){
+   const dist=h=>Math.hypot(h[0].x-previousWrist.x,h[0].y-previousWrist.y);
+   if(dist(list[1])<dist(list[0]))which=1
+  }
+  return which
+ }
+ function moveWrist(hand,now,pointing){
+  if(!hand){
+   if(now-wristAt>260){wristSince=null;filteredWrist=null;rotation=0}
+   return
+  }
+  previousWrist=hand[0];wristAt=now;
+  if(wristSince===null)wristSince=now;
+  const x=hand[0].x;
+  if(filteredWrist===null)filteredWrist=x;
+  // 指尖操作时扩大手腕死区，避免手指的小幅移动带动整棵树。
+  const dead=pointing?.042:.012,dx=x-filteredWrist;
+  if(Math.abs(dx)>dead)filteredWrist+=(dx-Math.sign(dx)*dead)*clamp(.32+Math.abs(dx)*3,.32,.88);
+  if(now-wristSince>=CONFIG.holdMs)rotation=clamp((.5-filteredWrist)*3.6,-1.6,1.6)
+ }
+ function pointAtFinger(p,now){
+  // 复用圆形预览的居中裁剪和前置镜像变换，按屏幕比例投影。
+  const side=Math.min(video.videoWidth,video.videoHeight);
+  const x=clamp(.5+(.5-p.x)*video.videoWidth/side),y=clamp(.5+(p.y-.5)*video.videoHeight/side);
+  if(!lastStableTip||now-lastPoint>200)lastStableTip={x,y};
+  const dx=x-lastStableTip.x,dy=y-lastStableTip.y,d=Math.hypot(dx,dy);
+  if(d>.003){
+   const gain=clamp(.17+d*9,.17,.94);
+   lastStableTip.x+=dx*gain;lastStableTip.y+=dy*gain
+  }
+  lastPoint=now;
+  tipGoal={clientX:lastStableTip.x*innerWidth,clientY:lastStableTip.y*innerHeight};
+  if(!tipTarget)tipTarget={...tipGoal}
+ }
+
  function result(r,now){
   const list=r.landmarks||[];drawBones(list);
-  const first=r.gestures?.[0]?.[0],confidence=i=>(r.handedness||r.handednesses)?.[i]?.[0]?.score??r.gestures?.[i]?.[0]?.score??0;
+  const index=primary(list,now),first=r.gestures?.[index]?.[0],confidence=i=>(r.handedness||r.handednesses)?.[i]?.[0]?.score??r.gestures?.[i]?.[0]?.score??0;
   let name=first?.categoryName||'',score=first?.score||0;
   const near=i=>Math.hypot(list[0][i].x-list[1][i].x,list[0][i].y-list[1][i].y)<CONFIG.heartDistance;
   if(list.length===2&&near(4)&&near(8)){
@@ -1511,11 +1656,9 @@ const handControls=(()=>{
   if(CONFIG.DEBUG&&name&&(name!==lastLog||now-(job.logged||0)>450)){
    console.debug('[Gesture]',name,score.toFixed(3));lastLog=name;job.logged=now
   }
-  const hand=list[0];
-  if(hand&&Math.max(confidence(0),score)>CONFIG.confidence){
-   if(wristSince===null)wristSince=now;
-   if(now-wristSince>=CONFIG.holdMs)rotation=clamp((.5-hand[0].x)*3.6,-1.6,1.6)
-  }else{wristSince=null;rotation=0}
+  const hand=list[index];
+  moveWrist(hand&&Math.max(confidence(index),score)>CONFIG.confidence?hand:null,now,name==='Pointing_Up');
+  if(held==='Pointing_Up'&&now-lastPoint<155&&(!hand||!text[name]||score<=CONFIG.confidence))return;
   if(!hand||!text[name]||score<=CONFIG.confidence)name='';
   if(name!==candidate){candidate=name;since=now;held='';tipTarget=null;spread=0;fast=false}
   if(!name||now-since<CONFIG.holdMs)return;
@@ -1530,7 +1673,7 @@ const handControls=(()=>{
    spread=clamp(Math.hypot(Math.max(...xs)-Math.min(...xs),Math.max(...ys)-Math.min(...ys))*1.25,.16,1.12)
   }
   if(name==='Pointing_Up'){
-   tipTarget={clientX:clamp(1-hand[8].x)*innerWidth,clientY:clamp(hand[8].y)*innerHeight}
+   pointAtFinger(hand[8],now)
   }
  }
  function update(ms,dt){
@@ -1564,6 +1707,9 @@ const handControls=(()=>{
   }else U.uPull.value=0;
   dot.visible=!!tipTarget;
   if(tipTarget){
+   const alpha=1-Math.exp(-dt*35);
+   tipTarget.clientX+=(tipGoal.clientX-tipTarget.clientX)*alpha;
+   tipTarget.clientY+=(tipGoal.clientY-tipTarget.clientY)*alpha;
    pluck(tipTarget);project(tipTarget);
    camera.getWorldDirection(dir);center.set(0,offset,0);
    raycaster.ray.at(center.sub(camera.position).dot(dir)/Math.max(.01,raycaster.ray.direction.dot(dir)),tip);
@@ -1585,18 +1731,19 @@ const handControls=(()=>{
   prevTime=ms;t+=dt;
   if(state==='opening'&&mediaReady&&t-beginAt>=CONFIG.intro){
    transition('idle');orbit.enabled=true;showUI();
-   if(permissionNote)notice(permissionNote,4000)
+
   }
   let q=0;
   if(memory){remember();q=U.uProgress.value}else if(U.uIntro.value>.5){
    if(state==='locked'){
-    paintLock(t);q=1;
-    U.uReveal.value=release<0?0:ease(clamp((t-release)/2));
-    if(U.uReveal.value>=1)transition('intro')
+    paintLock(t);q=1;U.uReveal.value=0
    }else{
-    U.uReveal.value=1;
-    const drift=release<0?0:1-ease(clamp((t-release-2)/1.65));
-    q=state==='intro'?drift:Math.max(drift,clamp((t-beginAt)/CONFIG.intro));
+    if(release>=0&&!mist.hidden){
+     paintLock(t);U.uReveal.value=ease(clamp((t-release)/1.65));
+     if(t-release>=2){mist.hidden=true;$('#lockView').hidden=true;dust=[]}
+    }else U.uReveal.value=1;
+    const drift=release<0?0:1-ease(clamp((t-release)/1.55));
+    q=state==='intro'?0:Math.max(drift,clamp((t-beginAt)/CONFIG.intro));
    }
    U.uTree.value=ease(q);U.uSpread.value=ease(q);
   }else{
