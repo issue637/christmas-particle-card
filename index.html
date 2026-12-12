@@ -2,6 +2,9 @@
 <!--
   圣诞星笺 · 单文件网页。直接打开即可，Three.js 有内置备用版本，在线时可加载 Google 字体。
   可调参数集中在下方 CONFIG 中
+  iterations               PBKDF2 迭代次数 100000（修改后不能解开旧密文）
+  replies                  解锁失败提示语数组
+  fog                      迷雾浓度 0.42，范围 0 到 1
   desktop / mobile         主粒子数 15000 / 4000，另有 800 颗背景星尘
   palette                  香槟金、暖金、冷白、淡墨绿，比例 41 / 39 / 15 / 5
   center / edge            背景中心色和边缘色
@@ -118,6 +121,28 @@ textarea{min-height:82px;max-height:24vh}
  nav button{height:42px;width:42px;min-height:42px;min-width:42px}
  #toast{bottom:60px}
 }
+#lockView{position:fixed;inset:0;z-index:6;display:grid;place-items:center;overflow:auto;padding:20px}
+#mist{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:7}
+#seal{width:min(380px,100%);padding:36px 28px;border:1px solid var(--line);border-radius:26px;background:linear-gradient(145deg,#1a2b407d,#07101dbd);box-shadow:0 24px 110px #01050e85,inset 0 1px #fff2;backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);text-align:center;transition:opacity .72s ease,transform .9s ease;overflow-wrap:anywhere}
+#seal.disperse{opacity:0;transform:scale(1.07);pointer-events:none}
+#dear{font-style:italic;font-size:23px;letter-spacing:.09em}
+#question{font-size:19px;margin:20px auto;color:var(--pale);letter-spacing:.06em}
+#guess{background:none;backdrop-filter:none;border:none;border-radius:0;border-bottom:1px solid #f5d9a087;text-align:center;outline:none;padding:12px 0;letter-spacing:.12em}
+#guess:focus{border-color:var(--gold)}
+#guess.wrong{border-color:#b66464;animation:shakeLine .23s ease-in-out 3}
+@keyframes shakeLine{25%{transform:translateX(-5px)}75%{transform:translateX(5px)}}
+#unlock,#export{width:100%;letter-spacing:.2em;margin-top:14px}
+#feedback{min-height:1.7em;margin-top:9px;color:#edc4ac}
+#clue{opacity:0;transition:opacity .8s ease;font-size:13px}
+#clue.visible{opacity:1;margin-top:14px}
+.switch{display:flex;align-items:center;gap:9px;cursor:pointer}
+#useLock{width:17px;height:17px;margin:0;accent-color:var(--gold)}
+#fields small{color:#c0c7d2;letter-spacing:0}
+body[data-state=locked] .gate{display:none}
+body[data-state=intro] .gate{animation:showGate 1s ease}
+@keyframes showGate{from{opacity:0}}
+body[data-state=morphing] #world{pointer-events:none}
+#editor{max-height:88vh;max-height:88dvh}
 </style>
 </head>
 <body>
@@ -132,7 +157,18 @@ textarea{min-height:82px;max-height:24vh}
  <symbol id="cross" viewBox="0 0 24 24"><path d="m5 5 14 14M19 5 5 19"/></symbol>
  <symbol id="starIcon" viewBox="0 0 24 24"><path d="m12 2 2.7 6.3 6.8.7-5.1 4.6 1.5 6.7-5.9-3.5-5.9 3.5 1.5-6.7L2.5 9l6.8-.7z"/></symbol>
 </defs></svg>
-<main>
+<main><div id="lockView" hidden>
+<form id="seal" autocomplete="off">
+<div id="dear"></div>
+<h2 id="question"></h2>
+<input id="guess" type="password" maxlength="256" aria-label="暗号" placeholder="输入暗号" autocomplete="off" required>
+<div id="feedback" role="status"></div>
+<button id="unlock" type="submit" disabled>解锁</button>
+<div id="clue" aria-live="polite"></div>
+</form>
+</div>
+<canvas id="mist" hidden aria-hidden="true"></canvas>
+
 <canvas id="world" aria-label="互动三维粒子贺卡"></canvas>
 <div class="veil"></div><canvas id="grain" aria-hidden="true"></canvas>
 <header id="letter"><h1>Merry Christmas</h1><div id="to"></div><div class="wish"><span id="msg"></span></div></header>
@@ -162,9 +198,16 @@ textarea{min-height:82px;max-height:24vh}
 <label>收件人<input name="to" maxlength="16" placeholder="写下对方的名字" autocomplete="off"></label>
 <label>寄件人<input name="from" maxlength="16" placeholder="你的署名" autocomplete="off"></label>
 <label>祝福语<textarea name="msg" maxlength="48" rows="2" placeholder="愿你被这个世界温柔以待"></textarea></label>
+<label class="switch"><input id="useLock" type="checkbox">设置暗号</label>
+<div id="fields" hidden>
+<label>问题<input id="ask" maxlength="100" placeholder="写下你们之间的问题" autocomplete="off"></label>
+<label>答案 <small>多个答案用 | 分隔</small><input id="answers" maxlength="256" placeholder="输入一个或多个答案" autocomplete="off" spellcheck="false"></label>
+<label>提示（可选）<input id="hint" maxlength="100" placeholder="输错两次后显示" autocomplete="off"></label>
+</div>
 <button id="copy" type="submit"><svg viewBox="0 0 24 24"><path d="M9 15l6-6M10 7l3-3a5 5 0 0 1 7 7l-3 3M14 17l-3 3a5 5 0 0 1-7-7l3-3"/></svg>生成链接</button>
+<button type="submit" id="export">导出贺卡文件</button>
 <input id="link" readonly hidden aria-label="贺卡链接">
-<p id="status" role="status"></p><p id="local" hidden>本地文件链接仅在同一路径有效。将网页上传至静态网站后，在网站上生成的链接才能分享给他人。</p>
+<p id="status" role="status"></p><p id="local" hidden>链接使用公开贺卡网站。设置暗号后，祝福语将加密，姓名、问题和提示仍可见。</p>
 </form>
 </dialog>
 <dialog id="how" aria-labelledby="howTitle">
@@ -175,8 +218,10 @@ textarea{min-height:82px;max-height:24vh}
 <p><svg><use href="#nameIcon"/></svg>用底部按钮变换形态。填写收件人并生成链接后，就能看到对方名字组成的星光。</p>
 <p id="shakeGuide" hidden><svg><use href="#snowIcon"/></svg>允许动作传感器访问后，轻摇手机，让雪花飘落。</p>
 </dialog>
+<script id="card-config" type="application/json">{}</script>
 <script type="module">
 const CONFIG={
+ iterations:100000,replies:['再想想～','差一点点了','认真回忆一下哦','这都忘了？'],fog:.42,
  desktop:15000,mobile:4000,
  palette:['#f5d9a0','#ffcf7a','#dfe8ff','#6fae9a'],
  center:'#0b1a2a',edge:'#05070d',
@@ -197,7 +242,106 @@ function read(key,max){
  if(!match)return '';
  try{return clean(decodeURIComponent(match[1].replace(/\+/g,' ')),max)}catch{return ''}
 }
-const card={to:read('to',16),from:read('from',16),msg:read('msg',48)};
+// 在填入个人数据前保留干净的页面模板，导出时仅替换 JSON 节点。
+const template='<!doctype html>\n'+document.documentElement.outerHTML+'\n<!-- 测试步骤：设置暗号 → 导出文件 → 打开 → 输错两次 → 看到提示 → 输对 → 解锁。 -->';
+const utf=new TextEncoder(),decode=new TextDecoder();
+function b64(bytes){
+ let s='';for(let i=0;i<bytes.length;i+=16384)s+=String.fromCharCode(...bytes.subarray(i,i+16384));
+ return btoa(s)
+}
+const bytes=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+const pack=obj=>b64(utf.encode(JSON.stringify(obj))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+const unpack=s=>JSON.parse(decode.decode(bytes(s.replace(/-/g,'+').replace(/_/g,'/'))));
+const norm=s=>s.normalize('NFKC').trim().replace(/\s+/gu,'').toLowerCase();
+const needHTTPS='请通过 https 链接打开这张贺卡';
+const subtle=window.crypto&&window.crypto.subtle;
+const randomBytes=n=>crypto.getRandomValues(new Uint8Array(n));
+async function derive(answer,salt){
+ const base=await subtle.importKey('raw',utf.encode(answer),'PBKDF2',false,['deriveBits']);
+ return new Uint8Array(await subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',iterations:CONFIG.iterations,salt},base,256))
+}
+const aes=(raw,usage)=>subtle.importKey('raw',raw,'AES-GCM',false,[usage]);
+async function encryptLock(question,hint,answers,secret){
+ const entries=[],payload=utf.encode(JSON.stringify(secret));
+ for(const answer of answers){
+  const salt=randomBytes(16),iv=randomBytes(12);
+  const key=await aes(await derive(answer,salt),'encrypt');
+  const buffer=await subtle.encrypt({name:'AES-GCM',iv},key,payload);
+  entries.push({salt:b64(salt),iv:b64(iv),ciphertext:b64(new Uint8Array(buffer))})
+ }
+ return {question,hint,entries}
+}
+async function decrypt(entry,raw){
+ const clear=await subtle.decrypt({name:'AES-GCM',iv:bytes(entry.iv)},await aes(raw,'decrypt'),bytes(entry.ciphertext));
+ const secret=JSON.parse(decode.decode(clear));
+ if(typeof secret.msg!=='string')throw Error('Invalid payload');
+ return secret
+}
+let lock=null,broken=false,config={};
+try{
+ const embedded=JSON.parse($('#card-config').textContent);
+ const url=new URL(location.href);
+ config=Object.keys(embedded).length?embedded:{to:read('to',16),from:read('from',16),msg:read('msg',48),lock:url.searchParams.has('lock')?unpack(url.searchParams.get('lock')):null};
+ lock=config.lock;
+ if(lock&&(!Array.isArray(lock.entries)||!lock.entries.length||lock.entries.length>128||typeof lock.question!=='string'))throw Error('invalid lock');
+}catch{broken=true;lock=null}
+const card={to:clean(String(config.to||''),16),from:clean(String(config.from||''),16),msg:lock?'':clean(String(config.msg||''),48)};
+let privateMedia={photo:config.photo||'',photoCaption:config.photoCaption||''};
+let state;
+const flow={locked:['intro'],intro:['opening'],opening:['idle'],idle:['morphing'],morphing:['idle','morphing']};
+function transition(next){
+ if(state&&!flow[state].includes(next))throw Error('Invalid card transition');
+ state=next;body.dataset.state=state;
+ $('#lockView').hidden=state!=='locked';$('#mist').hidden=state!=='locked';
+ body.classList.toggle('started',['opening','idle','morphing'].includes(state));
+ body.classList.toggle('shown',state==='idle'||state==='morphing')
+}
+transition(lock||broken?'locked':'intro');
+const useLock=$('#useLock'),ask=$('#ask'),answers=$('#answers'),hint=$('#hint');
+function toggleLock(){
+ $('#fields').hidden=!useLock.checked;
+ ask.required=answers.required=useLock.checked;
+ if(!useLock.checked)answers.value='';
+}
+useLock.onchange=toggleLock;
+useLock.checked=!!lock;ask.value=lock?.question||'';hint.value=lock?.hint||'';toggleLock();
+function downloadCard(data){
+ const json=JSON.stringify(data).replace(/</g,'\\u003c');
+ const src=template.replace(/(<script id="card-config" type="application\/json">)[\s\S]*?(<\/script>)/,(_,a,b)=>a+json+b);
+ const a=document.createElement('a');
+ a.href=URL.createObjectURL(new Blob([src],{type:'text/html;charset=utf-8'}));
+ a.download='给'+(data.to||'你').replace(/[\\/:*?"<>|]/g,'_')+'的圣诞贺卡.html';
+ document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),60000)
+}
+async function produce(file){
+ const status=$('#status');
+ $('#link').hidden=true;
+ const values={};
+ for(const k in card)values[k]=clean(form.elements.namedItem(k).value,k==='msg'?48:16);
+ const data={to:values.to,from:values.from};
+ const buttons=[$('#copy'),$('#export')];
+ if(buttons[0].disabled)return;
+ buttons.forEach(b=>b.disabled=true);
+ try{
+  if(useLock.checked){
+   if(!subtle){status.textContent=needHTTPS;return false}
+   const acceptable=[...new Set(answers.value.split(/[|｜]/).map(norm).filter(Boolean))];
+   if(!ask.value.trim()||!acceptable.length){status.textContent='请填写问题和至少一个有效答案';return false}
+   status.textContent='正在加密祝福…';
+   data.lock=await encryptLock(ask.value.trim(),hint.value.trim(),acceptable,{msg:values.msg||defaults,...privateMedia});
+  }else data.msg=values.msg;
+  if(file){
+   downloadCard(data);status.textContent='已生成贺卡文件，请查看下载。'
+  }else{
+   const url=new URL(location.protocol==='file:'||#card-config.textContent.trim()!=='{}'?'https://issue637.github.io/christmas-particle-card/':location.href);url.search='';url.hash='';
+   for(const [k,v] of Object.entries(data))if(v)url.searchParams.set(k,k==='lock'?pack(v):v);
+   await copyURL(url.href)
+  }
+  Object.assign(card,values);return true
+ }catch(err){status.textContent='生成失败，请重试。未导出未加密的内容。';return false}
+ finally{buttons.forEach(b=>b.disabled=false)}
+}
+
 function showCard(){
  $('#msg').textContent=card.msg||defaults;
  $('#to').textContent=card.to?'To '+card.to:'';
@@ -234,6 +378,7 @@ for(const d of [editor,how]){
 }
 $('#guideOpen').onclick=()=>how.showModal();
 $('#make').onclick=()=>{showCard();$('#link').hidden=true;$('#status').textContent='';editor.showModal()};
+editor.addEventListener('close',()=>{answers.value=''});
 form.oninput=()=>{$('#status').textContent='';$('#link').hidden=true};
 async function copyURL(url){
  const field=$('#link');
@@ -614,7 +759,7 @@ const particleVertex=`
  attribute vec3 startPos, targetPos, aTint;
  attribute vec4 aSeed;
  attribute float aKind;
- uniform float uTime, uProgress, uIntro, uTree, uName, uBurst, uShake, uDpr, uPoint, uBeat, uAngle, uSpread;
+ uniform float uReveal, uTime, uProgress, uIntro, uTree, uName, uBurst, uShake, uDpr, uPoint, uBeat, uAngle, uSpread;
  uniform vec2 uExtent;
  uniform vec4 uTouches[8];
  uniform vec3 uRays[8];
@@ -672,6 +817,8 @@ const particleVertex=`
    level*=1.-.55*uName;
    if(aKind==1.)level*=1.+.45*uTree;
    if(aSeed.x>2.38)level*=2.6;
+   float reveal=smoothstep((pos.y+2.6)*.14,(pos.y+2.6)*.14+.22,uReveal);
+   level*=mix(.13,1.,reveal);
    light=mix(aTint,vec3(1.,.76,.35),star*.8)*level*(1.+uBeat*.16);
  }
 `;
@@ -745,7 +892,7 @@ async function launch(){
  const rays=Array.from({length:8},()=>new THREE.Vector3());
  const U={};
  for(const [key,value] of Object.entries({
-  uTime:0,uProgress:0,uIntro:1,uTree:0,uName:0,uBurst:0,uDpr:1,uPoint:1,uBeat:0,uAngle:0,uSpread:0,uShake:10,
+  uReveal:1,uTime:0,uProgress:0,uIntro:1,uTree:0,uName:0,uBurst:0,uDpr:1,uPoint:1,uBeat:0,uAngle:0,uSpread:0,uShake:10,
   uTouches:touches,uRays:rays,uExtent:new THREE.Vector2()
  }))U[key]={value};
  const material=new THREE.ShaderMaterial({uniforms:U,vertexShader:particleVertex,fragmentShader:particleFragment,
@@ -753,7 +900,7 @@ async function launch(){
  const points=new THREE.Points(geo,material);points.frustumCulled=false;scene.add(points);
  const raycaster=new THREE.Raycaster(),pointer=new THREE.Vector2(),inv=new THREE.Matrix4(),ray=new THREE.Ray();
  const topVector=new THREE.Vector3(),screenVector=new THREE.Vector3();
- let dpr=1,scale=1,offset=0,started=false,ready=false,shape=0,t=0,beginAt=0,changeAt=0;
+ let dpr=1,scale=1,offset=0,shape=0,t=0,beginAt=0,changeAt=0;
  let prevTree=0,prevName=0,burstAt=-10,shakeAt=-10,live=false,prevTime=0,frameId;
  let press=null,charging=false,heat=0,dragging=false,releaseAt=-10,orbitGain=0,tilt=0;
  let touchIndex=0,touchTime=-10,snowing=false,starCount=0,lastStar=-100,holdTimer;
@@ -787,7 +934,7 @@ async function launch(){
  window.addEventListener('resize',resize);resize();
  if(window.ResizeObserver)new ResizeObserver(fit).observe($('#letter'));
  function morph(next,force=false){
-  if(!ready||(!force&&next===shape))return;
+  if(!['idle','morphing'].includes(state)||(!force&&next===shape))return;
   if(next===3){
    const label=card.to||'你';
    if(label!==nameCache||force){sampleName(label);nameCache=label}
@@ -802,7 +949,7 @@ async function launch(){
   targetPos.set(shapes[next]);
   geo.attributes.startPos.needsUpdate=true;geo.attributes.targetPos.needsUpdate=true;
   prevTree=U.uTree.value;prevName=U.uName.value;
-  U.uIntro.value=0;U.uProgress.value=0;changeAt=t;shape=next;
+  U.uIntro.value=0;U.uProgress.value=0;changeAt=t;shape=next;transition('morphing');cancelPress();orbit.enabled=false;
   alignFrom=points.rotation.y;
   const angle=orbit.getAzimuthalAngle()+(next===2?.39:0);
   alignTo=alignFrom+Math.atan2(Math.sin(angle-alignFrom),Math.cos(angle-alignFrom));
@@ -810,16 +957,11 @@ async function launch(){
   starCount=0;
  }
  for(const b of all('nav button'))b.onclick=()=>morph(Number(b.dataset.shape));
- form.onsubmit=e=>{
+ form.onsubmit=async e=>{
   e.preventDefault();
-  const url=new URL(location.href);url.search='';url.hash='';
-  for(const key in card){
-   card[key]=clean(form.elements.namedItem(key).value,key==='msg'?48:16);
-   if(card[key])url.searchParams.set(key,card[key])
+  if(await produce(e.submitter===$('#export'))){
+   showCard();fit();if(shape===3)morph(3,true)
   }
-  copyURL(url.href);
-  showCard();fit();
-  if(shape===3)morph(3,true);
  };
  // 在网络字体载入后，仅当文字粒子已显示才重新采样。
  if(document.fonts&&document.fonts.addEventListener)document.fonts.addEventListener('loadingdone',()=>{
@@ -867,7 +1009,7 @@ async function launch(){
  }
  function cancelPress(){clearTimeout(holdTimer);charging=false;press=null}
  canvas.addEventListener('pointerdown',e=>{
-  if(!ready||e.button!==0)return;
+  if(state!=='idle'||e.button!==0)return;
   active.add(e.pointerId);
   if(active.size!==1){cancelPress();return}
   canvas.setPointerCapture(e.pointerId);
@@ -875,7 +1017,7 @@ async function launch(){
   holdTimer=setTimeout(()=>{if(press)charging=true},600);
  });
  canvas.addEventListener('pointermove',e=>{
-  if(!ready)return;
+  if(state!=='idle')return;
   if(press&&press.id===e.pointerId&&Math.hypot(press.x-e.clientX,press.y-e.clientY)>9)cancelPress();
   if(active.size<=1)pluck(e)
  });
@@ -891,12 +1033,81 @@ async function launch(){
  canvas.addEventListener('contextmenu',e=>e.preventDefault());
  orbit.addEventListener('start',()=>{dragging=true;orbitGain=0});
  orbit.addEventListener('end',()=>{dragging=false;releaseAt=t});
+ const seal=$('#seal'),guess=$('#guess'),feedback=$('#feedback'),unlock=$('#unlock');
+let release=-1,attempts=0,sessionId='',dust=[],wrongTimer;
+const mist=$('#mist'),pen=mist.getContext('2d');
+const haze=Array.from({length:mobile?180:390},()=>[ran(),ran(),ran(),ran()*TAU]);
+function paintLock(t){
+ const w=innerWidth,h=innerHeight;
+ if(mist.width!==w||mist.height!==h){mist.width=w;mist.height=h}
+ pen.clearRect(0,0,w,h);
+ const q=release<0?0:clamp((t-release)/2);
+ pen.globalCompositeOperation='lighter';
+ for(const [x,y,r,a] of haze){
+  const X=w*x+Math.sin(a+t*.23)*54,Y=h*y+Math.cos(a+t*.16)*37;
+  pen.globalAlpha=CONFIG.fog*(1-ease(q))*(.5+.5*r);
+  pen.fillStyle='#ffe1ac';pen.beginPath();pen.arc(X,Y,.35+r*1.2,0,TAU);pen.fill();
+  if(r>.9){
+   const g=pen.createRadialGradient(X,Y,0,X,Y,135);
+   g.addColorStop(0,'#bbd7ff18');g.addColorStop(1,'#bbd7ff00');
+   pen.fillStyle=g;pen.fillRect(X-135,Y-135,270,270)
+  }
+ }
+ if(release<0)return;
+ for(const [x,y,dx,dy,r,delay] of dust){
+  const u=clamp((q-delay)/.76),s=1-(1-u)**3;
+  pen.globalAlpha=Math.sin(u*Math.PI)*.9;
+  pen.fillStyle='#ffdf9d';pen.beginPath();pen.arc(x+dx*s,y+dy*s+60*u*u,r,0,TAU);pen.fill()
+ }
+}
+function accept(secret,animate){
+ card.msg=secret.msg;privateMedia={photo:secret.photo||'',photoCaption:secret.photoCaption||''};
+ showCard();fit();guess.value='';unlock.disabled=true;guess.disabled=true;
+ if(!animate){transition('intro');return}
+ const r=seal.getBoundingClientRect();
+ dust=Array.from({length:mobile?500:1100},()=>{
+  const x=ran()-.5,y=ran()-.5;
+  return [r.left+(.5+x)*r.width,r.top+(.5+y)*r.height,x*490+ran()*120-60,y*540+ran()*160-120,.4+ran()*1.5,ran()*.23]
+ });
+ release=t;seal.classList.add('disperse')
+}
+async function prepareLock(){
+ if(state!=='locked')return;
+ $('#dear').textContent='To '+(card.to||'你');
+ $('#question').textContent=broken?'贺卡数据不完整，请重新打开原链接。':lock.question;
+ if(broken)return;
+ if(!subtle){feedback.textContent=needHTTPS;guess.disabled=true;return}
+ try{
+  sessionId='christmas:'+b64(new Uint8Array(await subtle.digest('SHA-256',utf.encode(JSON.stringify(lock)))));
+  const saved=JSON.parse(sessionStorage.getItem(sessionId)||'null');
+  if(saved){accept(await decrypt(lock.entries[saved.i],bytes(saved.key)),false);return}
+ }catch{/* 隐私模式可能禁用会话存储，仍允许手动解锁。 */}
+ unlock.disabled=false;
+}
+seal.onsubmit=async e=>{
+ e.preventDefault();
+ if(state!=='locked'||unlock.disabled)return;
+ unlock.disabled=true;const value=norm(guess.value);feedback.textContent='正在解锁…';
+ for(const [i,entry] of lock.entries.entries()){
+  let raw,secret;
+  try{raw=await derive(value,bytes(entry.salt));secret=await decrypt(entry,raw)}catch{continue}
+  try{if(sessionId)sessionStorage.setItem(sessionId,JSON.stringify({i,key:b64(raw)}))}catch{}
+  feedback.textContent='';accept(secret,true);return
+ }
+ attempts++;unlock.disabled=false;guess.value='';guess.focus();
+ guess.classList.remove('wrong');void guess.offsetWidth;guess.classList.add('wrong');
+ clearTimeout(wrongTimer);wrongTimer=setTimeout(()=>guess.classList.remove('wrong'),920);
+ feedback.textContent=CONFIG.replies[Math.floor(ran()*CONFIG.replies.length)];
+ if(attempts>=2&&lock.hint){$('#clue').textContent='提示：'+lock.hint;$('#clue').classList.add('visible')}
+};
+prepareLock();
+
  function start(){
-  if(started)return;
-  started=true;beginAt=t;body.classList.add('started');
+  if(state!=='intro')return;
+  transition('opening');beginAt=t;
   $('#sound').setAttribute('aria-pressed',String(music.start()));
   if(touch){
-   enableShake(shake,s=>{if(ready)notice(s);else permissionNote=s});
+   enableShake(shake,s=>{if(state==='idle')notice(s);else permissionNote=s});
   }
  }
  $('#begin').onclick=start;
@@ -904,16 +1115,25 @@ async function launch(){
   if(!live)return;
   const dt=prevTime?Math.min(.5,(ms-prevTime)/1000):0;
   prevTime=ms;t+=dt;
-  if(started&&!ready&&t-beginAt>=CONFIG.intro){
-   ready=true;body.classList.add('shown');orbit.enabled=true;showUI();
+  if(state==='opening'&&t-beginAt>=CONFIG.intro){
+   transition('idle');orbit.enabled=true;showUI();
    if(permissionNote)notice(permissionNote,4000)
   }
   let q=0;
   if(U.uIntro.value>.5){
-   q=started?clamp((t-beginAt)/CONFIG.intro):0;
+   if(state==='locked'){
+    paintLock(t);q=1;
+    U.uReveal.value=release<0?0:ease(clamp((t-release)/2));
+    if(U.uReveal.value>=1)transition('intro')
+   }else{
+    U.uReveal.value=1;
+    const drift=release<0?0:1-ease(clamp((t-release-2)/1.65));
+    q=state==='intro'?drift:Math.max(drift,clamp((t-beginAt)/CONFIG.intro));
+   }
    U.uTree.value=ease(q);U.uSpread.value=ease(q);
   }else{
    q=clamp((t-changeAt)/CONFIG.morph);
+   if(state==='morphing'&&q>=1){transition('idle');orbit.enabled=true;showUI()}
    U.uTree.value=prevTree+((shape===0?1:0)-prevTree)*ease(q);
    U.uName.value=prevName+((shape===3?1:0)-prevName)*ease(q);
    points.rotation.y=alignFrom+(alignTo-alignFrom)*ease(q);
@@ -926,7 +1146,7 @@ async function launch(){
   bloom.strength=CONFIG.bloom.strength+heat*2.4;
   U.uBeat.value=music.energy();
   // 视角使用阻尼恢复，保留拖拽后的方位，名字在自动环绕时跟随镜头。
-  const activeOrbit=dragging||!started?0:ease(clamp((t-releaseAt)/1.6));
+  const activeOrbit=dragging||state==="intro"?0:ease(clamp((t-releaseAt)/1.6));
   orbitGain+=(activeOrbit-orbitGain)*(1-Math.exp(-dt*2.6));
   const delta=CONFIG.orbit*(1+.18*Math.sin(t*.43))*dt*orbitGain;
   const lift=.19*Math.sin(t*.44);
@@ -959,6 +1179,7 @@ const delayMessage=setTimeout(()=>{$('#loadHint').textContent='正在加载 3D �
 launch().catch(error=>{
  console.error(error);
  $('#loadHint').textContent=/webgl/i.test(String(error))?'当前浏览器未能启动 WebGL。请从右上角菜单选择「在浏览器打开」。':'当前浏览器未能启动 3D 画面。请从右上角菜单选择「在浏览器打开」。';
+ if(state==='locked')$('#feedback').textContent=$('#loadHint').textContent;
  $('#begin span').textContent='重新加载';$('#begin').disabled=false;$('#begin').onclick=()=>location.reload()
 }).finally(()=>clearTimeout(delayMessage));
 
@@ -4786,6 +5007,7 @@ return fallback.parts;
 </script>
 </body>
 </html>
+<!-- 测试步骤：设置暗号（问题、多个答案和提示） → 导出文件 → 打开 → 输错两次 → 看到提示 → 输对任一答案 → 解锁 → 点击开启 → 刷新验证本次会话免输。 -->
 
 
 
