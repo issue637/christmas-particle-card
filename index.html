@@ -2,6 +2,7 @@
 <!--
   圣诞星笺 · 单文件网页。直接打开即可，Three.js 有内置备用版本，在线时可加载 Google 字体。
   可调参数集中在下方 CONFIG 中
+  photoSize 180 px · photoWeight 0.7（原色占比） · hold 6 秒 · develop 2.5 秒（显影时长）
   iterations               PBKDF2 迭代次数 100000（修改后不能解开旧密文）
   replies                  解锁失败提示语数组
   fog                      迷雾浓度 0.42，范围 0 到 1
@@ -143,6 +144,18 @@ body[data-state=intro] .gate{animation:showGate 1s ease}
 @keyframes showGate{from{opacity:0}}
 body[data-state=morphing] #world{pointer-events:none}
 #editor{max-height:88vh;max-height:88dvh}
+
+#drop{width:100%;border-style:dashed;margin-top:8px;padding:12px;flex-direction:column;gap:4px;font-size:13px}
+#preview{display:flex;align-items:center;gap:10px;margin-top:10px}
+#preview button{padding:6px 12px;font-size:13px}
+#thumb{max-width:90px;height:76px;object-fit:contain;border-radius:9px}
+.highlight{border-color:var(--gold);box-shadow:0 0 20px #f5d9a042;background:#ffe6a71a}
+#legend{position:absolute;text-align:center;left:10%;width:80%;opacity:0;pointer-events:none;transition:opacity .7s ease;letter-spacing:.12em;line-height:1.55;text-wrap:balance;font-size:clamp(14px,1.4vw,21px);overflow-wrap:anywhere;text-shadow:0 1px 10px #000}
+#legend.visible{opacity:1}
+body.remember #world{pointer-events:auto;cursor:crosshair}
+body.remember nav,body.remember #make{pointer-events:none}
+@media(max-width:350px){nav{gap:6px}}
+
 </style>
 </head>
 <body>
@@ -183,8 +196,10 @@ body[data-state=morphing] #world{pointer-events:none}
 <button data-shape="1" title="爱心" aria-label="爱心" aria-pressed="false"><svg><use href="#heartIcon"/></svg></button>
 <button data-shape="2" title="礼物盒" aria-label="礼物盒" aria-pressed="false"><svg><use href="#boxIcon"/></svg></button>
 <button data-shape="3" title="收件人名字" aria-label="收件人名字" aria-pressed="false"><svg><use href="#nameIcon"/></svg></button>
+<button type="button" id="memory" title="回忆" aria-label="回忆" aria-pressed="false" hidden><svg viewBox="0 0 24 24"><rect x="2.5" y="4" width="19" height="16" rx="2"/><circle cx="8" cy="9" r="1.8"/><path d="m3 17 5-4 3 2 5-6 5 6"/></svg></button>
 </nav>
 <button id="make" class="tools"><svg><use href="#penIcon"/></svg>制作我的贺卡</button>
+<div id="legend"></div>
 <div id="toast" role="status"></div>
 <section class="gate">
 <button id="begin" disabled><svg viewBox="0 0 48 48"><path d="M24 1Q26 21 43 24Q26 26 24 47Q22 26 5 24Q22 21 24 1Z" fill="#ffe5ad23"/><path d="M24 11v26M14 24h20M36 6v8m-4-4h8M8 33v6m-3-3h6"/></svg><span>点击开启</span></button>
@@ -198,6 +213,11 @@ body[data-state=morphing] #world{pointer-events:none}
 <label>收件人<input name="to" maxlength="16" placeholder="写下对方的名字" autocomplete="off"></label>
 <label>寄件人<input name="from" maxlength="16" placeholder="你的署名" autocomplete="off"></label>
 <label>祝福语<textarea name="msg" maxlength="48" rows="2" placeholder="愿你被这个世界温柔以待"></textarea></label>
+<div id="photoArea"><label for="picture">上传合照（可选）</label>
+<input type="file" id="picture" accept="image/jpeg,image/png,image/webp" hidden>
+<button id="drop" type="button"><svg viewBox="0 0 24 24"><path d="M12 16V2m-5 5 5-5 5 5M3 14v6h18v-6"/></svg>点击选择或拖入 JPG、PNG、WebP</button>
+<div id="preview" hidden><img id="thumb" alt="合照缩略图"><button type="button" id="replace">重新选择</button><button type="button" id="remove">删除</button></div>
+<label>照片配文（可选）<input id="photoCaption" name="photoCaption" maxlength="48" placeholder="2026，谢谢有你" autocomplete="off"></label></div>
 <label class="switch"><input id="useLock" type="checkbox">设置暗号</label>
 <div id="fields" hidden>
 <label>问题<input id="ask" maxlength="100" placeholder="写下你们之间的问题" autocomplete="off"></label>
@@ -221,6 +241,7 @@ body[data-state=morphing] #world{pointer-events:none}
 <script id="card-config" type="application/json">{}</script>
 <script type="module">
 const CONFIG={
+ photoSize:180,photoWeight:.7,hold:6,develop:2.5,
  iterations:100000,replies:['再想想～','差一点点了','认真回忆一下哦','这都忘了？'],fog:.42,
  desktop:15000,mobile:4000,
  palette:['#f5d9a0','#ffcf7a','#dfe8ff','#6fae9a'],
@@ -243,7 +264,7 @@ function read(key,max){
  try{return clean(decodeURIComponent(match[1].replace(/\+/g,' ')),max)}catch{return ''}
 }
 // 在填入个人数据前保留干净的页面模板，导出时仅替换 JSON 节点。
-const template='<!doctype html>\n'+document.documentElement.outerHTML+'\n<!-- 测试步骤：设置暗号 → 导出文件 → 打开 → 输错两次 → 看到提示 → 输对 → 解锁。 -->';
+const template='<!doctype html>\n'+document.documentElement.outerHTML+'\n<!-- 测试步骤：上传照片 → 设置暗号 → 导出文件 → 打开 → 输错两次 → 看到提示 → 输对 → 解锁。 -->';
 const utf=new TextEncoder(),decode=new TextDecoder();
 function b64(bytes){
  let s='';for(let i=0;i<bytes.length;i+=16384)s+=String.fromCharCode(...bytes.subarray(i,i+16384));
@@ -281,7 +302,7 @@ let lock=null,broken=false,config={};
 try{
  const embedded=JSON.parse($('#card-config').textContent);
  const url=new URL(location.href);
- config=Object.keys(embedded).length?embedded:{to:read('to',16),from:read('from',16),msg:read('msg',48),lock:url.searchParams.has('lock')?unpack(url.searchParams.get('lock')):null};
+ config=Object.keys(embedded).length?embedded:{to:read('to',16),from:read('from',16),photoCaption:read('photoCaption',48),msg:read('msg',48),lock:url.searchParams.has('lock')?unpack(url.searchParams.get('lock')):null};
  lock=config.lock;
  if(lock&&(!Array.isArray(lock.entries)||!lock.entries.length||lock.entries.length>128||typeof lock.question!=='string'))throw Error('invalid lock');
 }catch{broken=true;lock=null}
@@ -313,9 +334,57 @@ function downloadCard(data){
  a.download='给'+(data.to||'你').replace(/[\\/:*?"<>|]/g,'_')+'的圣诞贺卡.html';
  document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),60000)
 }
+const pick=$('#picture'),drop=$('#drop'),thumb=$('#thumb'),caption=$('#photoCaption');
+let mediaChanged=()=>{},photoBusy=false;
+function previewMedia(){
+ const has=!!privateMedia.photo;
+ $('#preview').hidden=!has;drop.hidden=has;
+ if(has)thumb.src=privateMedia.photo;else thumb.removeAttribute('src');
+ caption.value=privateMedia.photoCaption||'';
+ $('#export').classList.remove('highlight');
+}
+const decodeImage=src=>new Promise((resolve,reject)=>{
+ const image=new Image();image.onload=()=>resolve(image);image.onerror=reject;image.src=src
+});
+async function uploadPhoto(file){
+ if(!file||photoBusy)return;
+ if(!['image/jpeg','image/png','image/webp'].includes(file.type)){
+  $('#status').textContent='请选择 JPG、PNG 或 WebP 图片。';return
+ }
+ const url=URL.createObjectURL(file);photoBusy=true;
+ $('#link').hidden=true;$('#status').textContent='正在处理照片…';
+ try{
+  const img=await decodeImage(url);
+  const c=document.createElement('canvas'),factor=CONFIG.photoSize/Math.max(img.width,img.height);
+  c.width=Math.max(1,Math.round(img.width*factor));c.height=Math.max(1,Math.round(img.height*factor));
+  const ctx=c.getContext('2d');ctx.imageSmoothingQuality='high';ctx.drawImage(img,0,0,c.width,c.height);
+  privateMedia.photo=c.toDataURL('image/jpeg',.85);
+  privateMedia.photoCaption=clean(caption.value,48);
+  previewMedia();await mediaChanged();$('#status').textContent=''
+ }catch{$('#status').textContent='照片无法读取，请重新选择。'}
+ finally{URL.revokeObjectURL(url);photoBusy=false}
+}
+pick.onchange=()=>{const file=pick.files[0];pick.value='';uploadPhoto(file)};
+drop.onclick=$('#replace').onclick=()=>pick.click();
+$('#remove').onclick=()=>{
+ if(photoBusy)return;
+ privateMedia={photo:'',photoCaption:''};previewMedia();mediaChanged();$('#status').textContent='';$('#link').hidden=true
+};
+for(const event of ['dragover','dragleave','drop'])$('#photoArea').addEventListener(event,e=>{
+ e.preventDefault();drop.classList.toggle('highlight',event==='dragover');
+ if(event==='drop')uploadPhoto(e.dataTransfer.files[0])
+});
+caption.oninput=()=>privateMedia.photoCaption=clean(caption.value,48);
+previewMedia();
+
 async function produce(file){
  const status=$('#status');
  $('#link').hidden=true;
+ if(photoBusy){status.textContent='正在处理照片，请稍候。';return false}
+ if(privateMedia.photo&&!file){
+  status.textContent='照片太大放不进链接，请使用导出贺卡文件';
+  $('#export').classList.add('highlight');status.scrollIntoView({block:'nearest'});return false
+ }
  const values={};
  for(const k in card)values[k]=clean(form.elements.namedItem(k).value,k==='msg'?48:16);
  const data={to:values.to,from:values.from};
@@ -329,7 +398,11 @@ async function produce(file){
    if(!ask.value.trim()||!acceptable.length){status.textContent='请填写问题和至少一个有效答案';return false}
    status.textContent='正在加密祝福…';
    data.lock=await encryptLock(ask.value.trim(),hint.value.trim(),acceptable,{msg:values.msg||defaults,...privateMedia});
-  }else data.msg=values.msg;
+  }else{
+   data.msg=values.msg;
+   if(file)Object.assign(data,privateMedia);
+   else if(privateMedia.photoCaption)data.photoCaption=privateMedia.photoCaption
+  }
   if(file){
    downloadCard(data);status.textContent='已生成贺卡文件，请查看下载。'
   }else{
@@ -377,7 +450,7 @@ for(const d of [editor,how]){
  d.onclick=e=>{if(e.target===d){const b=d.getBoundingClientRect();if(e.clientX<b.left||e.clientX>b.right||e.clientY<b.top||e.clientY>b.bottom)d.close()}}
 }
 $('#guideOpen').onclick=()=>how.showModal();
-$('#make').onclick=()=>{showCard();$('#link').hidden=true;$('#status').textContent='';editor.showModal()};
+$('#make').onclick=()=>{if(body.classList.contains('remember'))return;showCard();$('#link').hidden=true;$('#status').textContent='';editor.showModal()};
 editor.addEventListener('close',()=>{answers.value=''});
 form.oninput=()=>{$('#status').textContent='';$('#link').hidden=true};
 async function copyURL(url){
@@ -751,11 +824,16 @@ function buildCloud(THREE,N){
  }
  targetPos.set(tree);
  const attr=(key,data,n)=>geo.setAttribute(key,new THREE.BufferAttribute(data,n));
+
  attr('position',tree,3);attr('startPos',startPos,3);attr('targetPos',targetPos,3);
  attr('aTint',tint,3);attr('aSeed',seeds,4);attr('aKind',kind,1);
  return {geo,shapes:[tree,heart,box,name],sampleName,startPos,targetPos,seeds};
 }
 const particleVertex=`
+ attribute vec3 targetColor;
+ attribute float photoDelay;
+ uniform vec2 uPhotoSize;
+ uniform float uColorMix,uPhotoPhase,uPhotoY,uPhotoDot,uPhotoWeight;
  attribute vec3 startPos, targetPos, aTint;
  attribute vec4 aSeed;
  attribute float aKind;
@@ -768,13 +846,18 @@ const particleVertex=`
  mat2 rot(float a){float c=cos(a),s=sin(a);return mat2(c,s,-s,c);}
  void main(){
    float phase=aSeed.z;
-   float p=cubic(clamp((uProgress-aSeed.w)/(1.-aSeed.w),0.,1.));
+   float delay=uPhotoPhase==1.?photoDelay:aSeed.w;
+   float p=cubic(clamp((uProgress-delay)/(1.-delay),0.,1.));
    vec3 start=startPos;
    if(uIntro>.5)start*=vec3(uExtent,5.);
-   vec3 pos=mix(start,targetPos,p);
+   vec3 endPos=targetPos;
+   if(uPhotoPhase==1.||uPhotoPhase==2.)endPos.xy=endPos.xy*uPhotoSize+vec2(0.,uPhotoY);
+   if(uPhotoPhase==3.)start.xy=start.xy*uPhotoSize+vec2(0.,uPhotoY);
+   vec3 pos=mix(start,endPos,p);
    float spin=sin(p*3.14159265);
    pos.xz=rot(spin*(.38+.2*sin(phase)))*pos.xz;
    pos.y+=spin*.32*cos(phase+uTime*.5);
+   if(uPhotoPhase==0.||uPhotoPhase==3.)pos.xy=rot(spin*1.45)*pos.xy;
    float star=step(2.5,aKind)*uTree;
    float ring=step(1.5,aKind)*(1.-step(2.5,aKind))*uTree;
    if(star>0.){
@@ -785,7 +868,7 @@ const particleVertex=`
    }
    if(ring>0.)pos.xz=rot((uTime*.21+.32*sin(uTime*.39))*ring)*pos.xz;
    float breath=(.015+.009*sin(phase))*(1.-.78*star)*(1.-.75*uName);
-   pos+=breath*vec3(sin(uTime*.73+phase),sin(uTime*.64+phase*3.),cos(uTime*.87+phase));
+   pos+=breath*(1.-.88*uColorMix)*vec3(sin(uTime*.73+phase),sin(uTime*.64+phase*3.),cos(uTime*.87+phase));
    vec3 dir=normalize(vec3(sin(phase*2.2),cos(phase*6.7),cos(phase*2.2))+.25*pos);
    pos+=dir*uBurst*(1.65+2.1*aSeed.x);
    pos.y-=uBurst*uBurst*.52;
@@ -812,6 +895,7 @@ const particleVertex=`
    float blink=.68+.32*sin(uTime*aSeed.y+phase);
    float factor=mix(.62,1.,uSpread);
    gl_PointSize=max(1.,aSeed.x*uDpr*uPoint*factor*(12./max(2.,-view.z))*(.87+.22*blink));
+   gl_PointSize=mix(gl_PointSize,uPhotoDot*uDpr*(.78+.16*aSeed.x),uColorMix);
    float level=mix(.145,.245,uSpread)*(.48+aSeed.x*.3)*blink;
    level*=1.+star*1.25+.15*ring;
    level*=1.-.55*uName;
@@ -819,7 +903,9 @@ const particleVertex=`
    if(aSeed.x>2.38)level*=2.6;
    float reveal=smoothstep((pos.y+2.6)*.14,(pos.y+2.6)*.14+.22,uReveal);
    level*=mix(.13,1.,reveal);
-   light=mix(aTint,vec3(1.,.76,.35),star*.8)*level*(1.+uBeat*.16);
+   vec3 gold=mix(aTint,vec3(1.,.76,.35),star*.8);
+   vec3 photo=targetColor*uPhotoWeight+vec3(.913,.694,.352)*(1.-uPhotoWeight);
+   light=mix(gold,photo,uColorMix)*mix(level,.31+.055*blink,uColorMix)*(1.+.12*uColorMix)*(1.+uBeat*.16);
  }
 `;
 const particleFragment=`
@@ -892,6 +978,7 @@ async function launch(){
  const rays=Array.from({length:8},()=>new THREE.Vector3());
  const U={};
  for(const [key,value] of Object.entries({
+  uColorMix:0,uPhotoPhase:-1,uPhotoSize:new THREE.Vector2(),uPhotoY:0,uPhotoDot:1,uPhotoWeight:CONFIG.photoWeight,
   uReveal:1,uTime:0,uProgress:0,uIntro:1,uTree:0,uName:0,uBurst:0,uDpr:1,uPoint:1,uBeat:0,uAngle:0,uSpread:0,uShake:10,
   uTouches:touches,uRays:rays,uExtent:new THREE.Vector2()
  }))U[key]={value};
@@ -906,6 +993,108 @@ async function launch(){
  let touchIndex=0,touchTime=-10,snowing=false,starCount=0,lastStar=-100,holdTimer;
  let permissionNote='',nameCache='',alignFrom=0,alignTo=0;
  const active=new Set();
+const memoryButton=$('#memory'),legend=$('#legend');
+const photoPositions=new Float32Array(3*N),photoColors=new Float32Array(3*N),distanceDelay=new Float32Array(N);
+const nebula=new Float32Array(3*N);
+geo.setAttribute('targetColor',new THREE.BufferAttribute(photoColors,3));
+geo.setAttribute('photoDelay',new THREE.BufferAttribute(distanceDelay,1));
+for(let i=0;i<N;i++){
+ const a=ran()*TAU,r=.2+Math.sqrt(ran())*3.1;
+ nebula[3*i]=Math.cos(a)*r;nebula[3*i+1]=Math.sin(a)*r*.8;nebula[3*i+2]=ran()*3-1.5;
+}
+let memory=null,mediaReady=true,ratio=1,revision=0,prepared=false;
+async function prepareMedia(){
+ const version=++revision;
+ prepared=false;memoryButton.hidden=true;
+ if(!privateMedia.photo){mediaReady=true;return}
+ mediaReady=false;
+ try{
+  if(!/^data:image\/jpeg;base64,/.test(privateMedia.photo))throw Error();
+  const img=await decodeImage(privateMedia.photo);
+  if(version!==revision)return;
+  const c=document.createElement('canvas'),w=c.width=img.width,h=c.height=img.height;
+  if(w>CONFIG.photoSize||h>CONFIG.photoSize)throw Error();
+  const ctx=c.getContext('2d');ctx.drawImage(img,0,0);
+  const pixels=ctx.getImageData(0,0,w,h).data,valid=new Uint32Array(w*h);
+  let count=0;
+  for(let i=0;i<w*h;i++){
+   const k=i*4;
+   if(.2126*pixels[k]+.7152*pixels[k+1]+.0722*pixels[k+2]>9)valid[count++]=i
+  }
+  if(!count){notice('照片太暗，请换一张更明亮的照片。');return}
+  for(let i=count-1;i>0;i--){
+   const j=Math.floor(ran()*(i+1)),v=valid[i];valid[i]=valid[j];valid[j]=v
+  }
+  ratio=w/h;
+  const color=new THREE.Color();
+  for(let i=0;i<N;i++){
+   const p=valid[i%count],k=p*4;
+   const x=(p%w+.5+(ran()-.5)*.86)/w-.5,y=.5-(Math.floor(p/w)+.5+(ran()-.5)*.86)/h;
+   photoPositions[3*i]=x;photoPositions[3*i+1]=y;photoPositions[3*i+2]=ran()*.30-.15;
+   distanceDelay[i]=Math.hypot(x*ratio,y)/Math.hypot(.5*ratio,.5)*.52;
+   color.setRGB(pixels[k]/255,pixels[k+1]/255,pixels[k+2]/255).convertSRGBToLinear().toArray(photoColors,i*3)
+  }
+  geo.attributes.targetColor.needsUpdate=geo.attributes.photoDelay.needsUpdate=true;
+  prepared=true;memoryButton.hidden=false;sizePhoto();
+ }catch{notice('照片无法显示，仍可欣赏贺卡。')}
+ finally{if(version===revision)mediaReady=true}
+}
+function sizePhoto(){
+ if(!prepared)return;
+ const px=24*Math.tan(camera.fov*Math.PI/360)/innerHeight/scale;
+ legend.textContent=privateMedia.photoCaption;const margin=privateMedia.photoCaption?Math.max(54,legend.offsetHeight+26):16;
+ const region=$('nav').getBoundingClientRect().top-$('#letter').getBoundingClientRect().bottom;
+ const width=Math.min(innerWidth*.6,Math.max(50,region-margin-35)*ratio);
+ U.uPhotoSize.value.set(width*px,width/ratio*px);
+ U.uPhotoY.value=margin*.42*px;
+ legend.style.top=(innerHeight/2-offset/(scale*px)+width/ratio/2-margin*.42+16)+'px';
+ U.uPhotoDot.value=clamp(width/Math.sqrt(ratio*(mobile?CONFIG.mobile:CONFIG.desktop))*2.55,2.4,16)
+}
+mediaChanged=prepareMedia;
+if(!lock)prepareMedia();
+function leg(a,b){
+ startPos.set(a);targetPos.set(b);
+ geo.attributes.startPos.needsUpdate=geo.attributes.targetPos.needsUpdate=true
+}
+memoryButton.onclick=()=>{
+ if(state!=='idle'||!prepared||editor.open)return;
+ transition('morphing');body.classList.add('remember');cancelPress();orbit.enabled=false;
+ memory={time:t,phase:-1,angle:orbit.getAzimuthalAngle(),oldAngle:points.rotation.y,
+  pos:camera.position.clone(),tree:U.uTree.value,name:U.uName.value};
+ U.uIntro.value=0;burstAt=shakeAt=-10;starCount=0;dragging=false;
+ legend.textContent=privateMedia.photoCaption;
+ for(const b of all('nav button'))b.setAttribute('aria-pressed',String(b===memoryButton));
+ sizePhoto()
+};
+function remember(){
+ const m=memory,age=t-m.time,enter=1.2+CONFIG.develop,leave=enter+CONFIG.hold;
+ const phase=age<1.2?0:age<enter?1:age<leave?2:age<leave+1.2?3:4;
+ if(phase!==m.phase){
+  m.phase=phase;
+  if(phase===0)leg(shapes[shape],nebula);
+  if(phase===1)leg(nebula,photoPositions);
+  if(phase===3)leg(photoPositions,nebula);
+  if(phase===4)leg(nebula,shapes[0]);
+ }
+ const q=clamp([age/1.2,(age-1.2)/CONFIG.develop,1,(age-leave)/1.2,(age-leave-1.2)/CONFIG.morph][phase]);
+ const mix=phase===1?ease(q):phase===2?1:phase===3?1-ease(q):0;
+ U.uProgress.value=q;U.uColorMix.value=mix;U.uPhotoPhase.value=phase;
+ U.uTree.value=phase===0?m.tree*(1-ease(q)):phase===4?ease(q):0;
+ U.uName.value=phase===0?m.name*(1-ease(q)):0;
+ const turn=ease(clamp(age/enter)),theta=m.angle-m.oldAngle;
+ points.rotation.y=m.oldAngle+Math.atan2(Math.sin(theta),Math.cos(theta))*turn;
+ const pose=new THREE.Vector3(12*Math.sin(m.angle),0,12*Math.cos(m.angle));
+ camera.position.copy(m.pos).lerp(pose,turn);camera.lookAt(0,0,0);
+ legend.classList.toggle('visible',phase===2&&age<leave-.7);
+ if(phase===4&&q===1){
+  memory=null;shape=0;changeAt=t-CONFIG.morph;alignFrom=alignTo=points.rotation.y;
+  U.uPhotoPhase.value=-1;body.classList.remove('remember');transition('idle');
+  orbitGain=0;releaseAt=t;orbit.enabled=true;showUI();
+  for(const b of all('nav button'))b.setAttribute('aria-pressed',String(b.dataset.shape==='0'))
+ }
+}
+
+
  function fit(){
   const w=innerWidth,h=innerHeight;
   const worldHeight=24*Math.tan(camera.fov*Math.PI/360);
@@ -916,7 +1105,7 @@ async function launch(){
   offset=(.5-(top+end)*.5/h)*worldHeight+.135*scale;
   points.position.y=offset;points.scale.setScalar(scale);points.updateMatrixWorld();
   U.uExtent.value.set(worldHeight*w/h*.73/scale,worldHeight*.78/scale);
-  U.uPoint.value=clamp(Math.sqrt(scale*h/780)*(mobile?2.94:1.94),mobile?1.58:1.16,3.6);
+  sizePhoto();U.uPoint.value=clamp(Math.sqrt(scale*h/780)*(mobile?2.94:1.94),mobile?1.58:1.16,3.6);
  }
  // 非触屏小窗只绘制均匀抽取的 4000 点，跨过断点时无需重建粒子或重开动画。
  const compactIndex=touch?null:new THREE.BufferAttribute(
@@ -934,7 +1123,7 @@ async function launch(){
  window.addEventListener('resize',resize);resize();
  if(window.ResizeObserver)new ResizeObserver(fit).observe($('#letter'));
  function morph(next,force=false){
-  if(!['idle','morphing'].includes(state)||(!force&&next===shape))return;
+  if(memory||!['idle','morphing'].includes(state)||(!force&&next===shape))return;
   if(next===3){
    const label=card.to||'你';
    if(label!==nameCache||force){sampleName(label);nameCache=label}
@@ -956,7 +1145,7 @@ async function launch(){
   for(const b of all('nav button'))b.setAttribute('aria-pressed',String(Number(b.dataset.shape)===next));
   starCount=0;
  }
- for(const b of all('nav button'))b.onclick=()=>morph(Number(b.dataset.shape));
+ for(const b of all('nav [data-shape]'))b.onclick=()=>morph(Number(b.dataset.shape));
  form.onsubmit=async e=>{
   e.preventDefault();
   if(await produce(e.submitter===$('#export'))){
@@ -1017,7 +1206,7 @@ async function launch(){
   holdTimer=setTimeout(()=>{if(press)charging=true},600);
  });
  canvas.addEventListener('pointermove',e=>{
-  if(state!=='idle')return;
+  if(state!=='idle'&&!memory)return;
   if(press&&press.id===e.pointerId&&Math.hypot(press.x-e.clientX,press.y-e.clientY)>9)cancelPress();
   if(active.size<=1)pluck(e)
  });
@@ -1062,7 +1251,7 @@ function paintLock(t){
 }
 function accept(secret,animate){
  card.msg=secret.msg;privateMedia={photo:secret.photo||'',photoCaption:secret.photoCaption||''};
- showCard();fit();guess.value='';unlock.disabled=true;guess.disabled=true;
+ previewMedia();prepareMedia();showCard();fit();guess.value='';unlock.disabled=true;guess.disabled=true;
  if(!animate){transition('intro');return}
  const r=seal.getBoundingClientRect();
  dust=Array.from({length:mobile?500:1100},()=>{
@@ -1115,12 +1304,12 @@ prepareLock();
   if(!live)return;
   const dt=prevTime?Math.min(.5,(ms-prevTime)/1000):0;
   prevTime=ms;t+=dt;
-  if(state==='opening'&&t-beginAt>=CONFIG.intro){
+  if(state==='opening'&&mediaReady&&t-beginAt>=CONFIG.intro){
    transition('idle');orbit.enabled=true;showUI();
    if(permissionNote)notice(permissionNote,4000)
   }
   let q=0;
-  if(U.uIntro.value>.5){
+  if(memory){remember();q=U.uProgress.value}else if(U.uIntro.value>.5){
    if(state==='locked'){
     paintLock(t);q=1;
     U.uReveal.value=release<0?0:ease(clamp((t-release)/2));
@@ -1143,22 +1332,22 @@ prepareLock();
   U.uBurst.value=age<CONFIG.burst?1-Math.pow(1-age/CONFIG.burst,3):1-ease(clamp((age-CONFIG.burst)/1.6));
   U.uShake.value=t-shakeAt;
   heat+=((charging?1:0)-heat)*(1-Math.exp(-dt*(charging?1.9:3.8)));
-  bloom.strength=CONFIG.bloom.strength+heat*2.4;
+  bloom.strength=(CONFIG.bloom.strength+heat*2.4)*(1-.83*U.uColorMix.value);
   U.uBeat.value=music.energy();
   // 视角使用阻尼恢复，保留拖拽后的方位，名字在自动环绕时跟随镜头。
   const activeOrbit=dragging||state==="intro"?0:ease(clamp((t-releaseAt)/1.6));
   orbitGain+=(activeOrbit-orbitGain)*(1-Math.exp(-dt*2.6));
   const delta=CONFIG.orbit*(1+.18*Math.sin(t*.43))*dt*orbitGain;
   const lift=.19*Math.sin(t*.44);
-  camera.position.applyAxisAngle(axis,delta);
-  camera.position.y+=(lift-tilt)*orbitGain;tilt=lift;
-  if(shape===3&&q>=1){
+  if(!memory)camera.position.applyAxisAngle(axis,delta);
+  if(!memory)camera.position.y+=(lift-tilt)*orbitGain;tilt=lift;
+  if(!memory&&shape===3&&q>=1){
    // 拖动结束后逐渐把名字转回正面，避免收件人看到镜像字符。
    const angle=Math.atan2(camera.position.x,camera.position.z);
    const diff=Math.atan2(Math.sin(angle-alignTo),Math.cos(angle-alignTo));
    alignTo+=delta+diff*orbitGain*(1-Math.exp(-dt*1.6));points.rotation.y=alignTo;
   }
-  orbit.update(dt);camera.updateMatrixWorld();
+  if(!memory)orbit.update(dt);camera.updateMatrixWorld();
   U.uAngle.value=orbit.getAzimuthalAngle()-points.rotation.y;
   fx.update(t,dt,dpr);
   composer.render(dt);
@@ -5011,3 +5200,5 @@ return fallback.parts;
 
 
 
+
+<!-- 回忆模式测试：上传照片 → 设置暗号 → 导出文件 → 打开 → 解锁 → 点击“回忆” → 核对配文并等待自动回树。 -->
