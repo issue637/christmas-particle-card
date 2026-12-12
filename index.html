@@ -1,5 +1,7 @@
 <!doctype html>
 <!--
+  手势优化：左右手连续追踪、手指伸屈双阈值、握拳与捏合分离、双掌短时遮挡保护。
+  CONFIG：pinchMs 捏合确认 65 毫秒，pairGrace 双掌容错 0.32 秒，fiveDrift 五指倒数允许的手腕位移 0.065。
   新增五指倒数、手托树合影、桌面左侧手势说明。捏合与双掌操作后屏蔽过渡手势。
   CONFIG 可调参数：debounceMs 手指数防抖 200 毫秒，stepTimeout 每步超时 5 秒，
   palmScale 手托树缩放 0.35，warmth 合影暖色滤镜浓度 0.10。
@@ -348,7 +350,7 @@ body[data-play] #cameraBubble{visibility:visible!important;opacity:0!important}
 <aside id="handHelp" hidden aria-label="手势说明">
 <button type="button" class="close" aria-label="关闭手势说明"><svg><use href="#cross"/></svg></button>
 <h2>用手势点亮星光</h2>
-<p><svg viewBox="0 0 24 24"><path d="M12 3v4m0 10v4M3 12h4m10 0h4M5 5l3 3m8 8 3 3M5 19l3-3m8-8 3-3"/><circle cx="12" cy="12" r="2"/></svg>五指倒数：单手张开停 1 秒，依次比出 4、3、2、1，最后握拳看跨年烟花。</p>
+<p><svg viewBox="0 0 24 24"><path d="M12 3v4m0 10v4M3 12h4m10 0h4M5 5l3 3m8 8 3 3M5 19l3-3m8-8 3-3"/><circle cx="12" cy="12" r="2"/></svg>五指倒数：单手张开，停稳 1 秒，依次比出 4、3、2、1，最后握拳看跨年烟花。</p>
 <p><svg viewBox="0 0 24 24"><path d="M3 7h4l2-3h6l2 3h4v13H3z"/><circle cx="12" cy="13" r="4"/></svg>合影拍照：点「合影」，张掌托树，比 OK 或按快门，3 秒后拍照。</p>
 <p><svg class="pinchDemo" viewBox="0 0 28 28"><path class="upper" d="M25 7 14 4 5 7q-2 3 2 3l7-1 5 3"/><path class="lower" d="M25 21 15 24 5 21q-2-3 2-3l7 1 5-3"/><path d="m9 11 .7 2 2.3 1-2.3.7L9 17l-.8-2.3L6 14l2.2-1z"/></svg>捏星星：在树上捏合拇指和食指，移动后松手抛出。停住约 2 秒，光环填满即挂星，最多 10 颗。</p>
 <p><svg class="holdDemo" viewBox="0 0 28 28"><path class="left" d="M9 24 3 18 1 8q1-2 3 0l2 7 4 2-2-5q0-2 2-1l3 6v6"/><path class="right" d="m19 24 6-6 2-10q-1-2-3 0l-2 7-4 2 2-5q0-2-2-1l-3 6v6"/><path d="m14 2-4 6h8z"/></svg>双手捧树：张开双掌，拉开或靠近调整大小，高低错开转动树。</p>
@@ -413,7 +415,7 @@ body[data-play] #cameraBubble{visibility:visible!important;opacity:0!important}
 const CONFIG={
  debounceMs:200,stepTimeout:5,palmScale:.35,warmth:.10,
  minCutoff:1.0,beta:.007,pinchOn:.25,pinchOff:.4,grabRadius:.3,grabCount:300,holdStar:2,starGrace:.28,minZoom:.6,maxZoom:1.6,
- confidence:.7,holdMs:300,cooldownMs:1200,heartDistance:.08,desktopHz:25,mobileHz:15,DEBUG:true,
+ pinchMs:65,pairGrace:.32,fiveDrift:.065,confidence:.7,holdMs:300,cooldownMs:1200,heartDistance:.08,desktopHz:25,mobileHz:15,DEBUG:true,
  photoSize:180,photoWeight:.7,hold:6,develop:2.5,
  iterations:100000,replies:['再想想～','差一点点了','认真回忆一下哦','这都忘了？'],fog:.42,
  desktop:15000,mobile:4000,
@@ -1619,7 +1621,7 @@ const handControls=(()=>{
  }
  function closeTask(task){try{task?.close()}catch{}}
  function stop(){
-  leavePlay();blockPose=waitFive=false;guardUntil=-1;photoBtn.hidden=true;
+  preparing=null;pairSeen=-10;leavePlay();blockPose=waitFive=false;guardUntil=-1;photoBtn.hidden=true;
   const old=job;job=null;cradle.active=false;cradle.until=-1;pinched=null;
   if(grasp)releaseOrb();
   for(const tr of tracks){tr.last=-10;tr.filters=[];tr.fade=0}
@@ -1642,7 +1644,8 @@ const handControls=(()=>{
   if(job!==token)return;
   try{
    const task=await token.HandLandmarker.createFromOptions(token.files,{
-    baseOptions:{modelAssetBuffer:token.model.slice(),delegate},runningMode:'VIDEO',numHands:2
+    baseOptions:{modelAssetBuffer:token.model.slice(),delegate},runningMode:'VIDEO',numHands:2,
+    minHandDetectionConfidence:.58,minHandPresenceConfidence:CONFIG.confidence,minTrackingConfidence:.5
    });
    if(job!==token){closeTask(task);return}
    token.task=task;token.delegate=delegate;
@@ -1752,46 +1755,67 @@ const handControls=(()=>{
   const z=center.set(0,offset,0).sub(camera.position).dot(dir);
   return raycaster.ray.at(z/Math.max(.01,dir.dot(raycaster.ray.direction)),v)
  }
+ // 模型的 handedness 分数只表示左右手分类把握，用于消除交叉换手歧义。
+ const fingerState=new WeakMap();
  function trackHands(r,now){
-  const free=tracks.slice(),matched=[];
-  const raw=r.landmarks||[],pairs=[];
-  for(let i=0;i<raw.length;i++)for(const tr of tracks){
-   const w=tr.h?.[0],p=raw[i][0];
-   const cost=w&&now-tr.seen<380?Math.hypot(w.x-p.x,w.y-p.y):2;
-   pairs.push({i,tr,cost})
+  const raw=r.landmarks||[],sides=r.handednesses||r.handedness||[];
+  const ids=[];
+  for(let i=0;i<raw.length&&ids.length<2;i++){
+   const h=raw[i];
+   if(h?.length!==21||!h.every(p=>Number.isFinite(p.x)&&Number.isFinite(p.y)))continue;
+   const span=Math.max(dist(h[5],h[17]),dist(h[0],h[9]));
+   if(span<Math.max(12,Math.min(video.videoWidth,video.videoHeight)*.034))continue;
+   ids.push(i)
   }
-  const used=new Set();
-  for(const {i,tr} of pairs.sort((a,b)=>a.cost-b.cost)){
-   if(used.has(i)||!free.includes(tr))continue;
-   free.splice(free.indexOf(tr),1);used.add(i);
-   if(now-tr.seen>300||!tr.filters.length)tr.filters=Array.from({length:63},()=>new Euro());
+  if(!ids.length)return [];
+  function cost(i,tr){
+   if(!tr.h||!tr.filters.length||now-tr.seen>380)return .48;
+   const label=sides[i]?.[0];
+   let d=0;
+   for(const j of [0,5,9,17])d+=Math.hypot(raw[i][j].x-tr.h[j].x,raw[i][j].y-tr.h[j].y);
+   return d/4+(tr.side&&label?.score>.85&&label.categoryName&&tr.side!==label.categoryName ? .13 : 0)
+  }
+  const [a,b]=ids;
+  const total=(x,y)=>cost(a,x)+(b===undefined?0:cost(b,y));
+  const order=total(tracks[1],tracks[0])<total(...tracks)?[tracks[1],tracks[0]]:tracks;
+  const matched=[];
+  for(const [slot,i] of ids.entries()){
+   const tr=order[slot],label=sides[i]?.[0];
+   if(!tr.filters.length||now-tr.seen>380||cost(i,tr)>.44){
+    tr.filters=Array.from({length:63},()=>new Euro());tr.flags=null;tr.side=null;tr.thumbOut=false
+   }
+   if(label?.score>.85&&label.categoryName)tr.side=label.categoryName;
    const dt=clamp((now-tr.seen)/1000,.004,.16);
-   tr.seen=now;tr.last=t;tr.confidence=(r.handednesses||r.handedness)?.[i]?.[0]?.score??1;
-   tr.side=(r.handednesses||r.handedness)?.[i]?.[0]?.categoryName;
+   tr.seen=now;tr.last=t;
+   // 关键点完整度是几何质量指标，遮挡严重时不发出手势。
+   tr.confidence=raw[i].filter(p=>p.x>=-.025&&p.x<=1.025&&p.y>=-.025&&p.y<=1.025).length/21;
    tr.h=raw[i].map((p,k)=>({
     x:tr.filters[3*k].step(p.x,dt,video.videoWidth),
     y:tr.filters[3*k+1].step(p.y,dt,video.videoHeight),
     z:tr.filters[3*k+2].step(p.z||0,dt,video.videoWidth)
    }));
    tr.h.forEach((p,k)=>plane(p,tr.world[k]));
+   tr.flags=measureFingers(tr.h,tr.flags);fingerState.set(tr.h,tr.flags);
    tr.gesture=r.gestures?.[i]?.[0]||classify(tr);
    matched.push(tr)
   }
   return matched.sort((a,b)=>a.id-b.id)
  }
  const dist=(a,b)=>Math.hypot((a.x-b.x)*video.videoWidth,(a.y-b.y)*video.videoHeight);
- function fingers(h){
-  const open=[dist(h[4],h[9])>1.13*dist(h[3],h[9])&&dist(h[4],h[5])>.54*dist(h[5],h[17])];
+ function fingers(h){return fingerState.get(h)||measureFingers(h)}
+ function measureFingers(h,prev){
+  const open=[dist(h[4],h[9])>(prev?.[0]?1.06:1.13)*dist(h[3],h[9])&&dist(h[4],h[5])>(prev?.[0] ? .45 : .54)*dist(h[5],h[17])];
   for(const j of [8,12,16,20]){
    const a=h[j-3],b=h[j-2],c=h[j];
-   open.push(dist(a,c)>.88*(dist(a,b)+dist(b,c))&&dist(c,h[0])>1.09*dist(b,h[0]))
+   const wasOpen=prev?.[open.length];
+   open.push(dist(a,c)>(wasOpen ? .84 : .89)*(dist(a,b)+dist(b,c))&&dist(c,h[0])>(wasOpen?1.045:1.09)*dist(b,h[0]))
   }
   return open
  }
  function classify(tr){
   const h=tr.h,[thumb,index,middle,ring,pinky]=fingers(h);
   let name='None';
-  if(index&&middle&&ring&&pinky)name='Open_Palm';
+  if(index&&middle&&ring&&pinky&&dist(h[4],h[8])>.53*dist(h[5],h[17]))name='Open_Palm';
   else if(thumb&&index&&pinky&&!middle&&!ring)name='ILoveYou';
   else if(index&&middle&&!ring&&!pinky)name='Victory';
   else if(index&&!middle&&!ring&&!pinky&&h[8].y<h[6].y)name='Pointing_Up';
@@ -1887,6 +1911,7 @@ const handControls=(()=>{
  }));
  pendants.frustumCulled=false;points.add(pendants);let hung=0;
  const cradle={active:false,until:-1,base:0,angle:0,zoom:1,want:1};
+ let poseSeen=-Infinity,preparing=null,pairSeen=-10,fiveOrigin=null;
  let grasp=null,thrown=-10,pinched=null,missingAt=-1,openingAt=-1,retryAt=0;
  const aim=V(),screenPin=V();
  function unitPerPixel(p){
@@ -1940,7 +1965,11 @@ const handControls=(()=>{
  function magic(hands){
   const valid=hands.filter(tr=>tr.confidence>CONFIG.confidence);
   if(state!=='idle'||shape!==0){releaseOrb();pinched=null;cradle.active=false;cradle.until=-1;return false}
-  if(valid.length===2&&valid.every(tr=>fingers(tr.h).every(Boolean))){
+  const gap=o=>dist(o.h[4],o.h[8])/Math.max(1,dist(o.h[5],o.h[17]));
+  const paired=valid.length===2&&valid.every(o=>o.flags.slice(1).every(Boolean)&&gap(o)>.5&&(o.flags[0]||cradle.active));
+  if(cradle.active&&!paired&&t-pairSeen<CONFIG.pairGrace){silencePose();return true}
+  if(paired){
+   preparing=null;pairSeen=t;
 
    const dx=(valid[0].h[0].x-valid[1].h[0].x)*video.videoWidth;
    const dy=(valid[0].h[0].y-valid[1].h[0].y)*video.videoHeight;
@@ -1951,7 +1980,8 @@ const handControls=(()=>{
    }
    cradle.until=t+1;
    const angleDelta=angle-cradle.angle;
-   rotation=cradle.base+Math.atan2(Math.sin(angleDelta),Math.cos(angleDelta))*1.45;
+   const targetAngle=cradle.base+Math.atan2(Math.sin(angleDelta),Math.cos(angleDelta))*1.45;
+   if(Math.abs(targetAngle-rotation)>.035)rotation=targetAngle;
    cradle.want=clamp(Math.hypot(dx,dy)/video.videoWidth/.42,CONFIG.minZoom,CONFIG.maxZoom);
    silencePose();return true
   }
@@ -1962,7 +1992,6 @@ const handControls=(()=>{
    if(missingAt<0)missingAt=t;
    if(t-missingAt<CONFIG.starGrace){silencePose();return true}
   }else missingAt=-1;
-  const gap=o=>dist(o.h[4],o.h[8])/Math.max(1,dist(o.h[5],o.h[17]));
   if(pinched!==null&&tr&&gap(tr)>CONFIG.pinchOff&&gap(tr)<.67){
    if(openingAt<0)openingAt=t;
    if(t-openingAt<.10){silencePose();return true}
@@ -1971,8 +2000,17 @@ const handControls=(()=>{
    releaseOrb();pinched=null
   }
   if(pinched===null){
-   tr=valid.find(o=>gap(o)<CONFIG.pinchOn);
-   if(!tr)return false;
+   // 握拳时拇指也会碰到食指，用指尖相对掌心的位置排除这种接触。
+   tr=valid.find(o=>{
+    const h=o.h;
+    const curled=!o.flags.slice(1).some(Boolean)&&dist(h[8],h[0])<1.08*dist(h[5],h[0]);
+    return !curled&&gap(o)<CONFIG.pinchOn
+   });
+   if(!tr){preparing=null;return false}
+   if(preparing?.id!==tr.id||t-preparing.last>.35)preparing={id:tr.id,at:t};
+   preparing.last=t;
+   if((t-preparing.at)*1000<CONFIG.pinchMs){silencePose();return true}
+   preparing=null;
    pinched=tr.id;tr.hung=false;openingAt=missingAt=-1;retryAt=0
   }
   silencePose();
@@ -2089,7 +2127,7 @@ const handControls=(()=>{
   if(play){if(!sidebar.matches)dismiss();cancelPress();orbit.enabled=false;silencePose();spread=0;rotation=0;tipTarget=null;burstAt=shakeAt=-10;pullAt=-10;heat=0;cradle.active=false;cradle.until=-1;cradle.want=1}
   else{orbit.enabled=state==='idle';orbitGain=0;releaseAt=t;showUI()}
  }
- function blankDigits(){lastDigit=-1;digitAt=0;digitHand=-1}
+ function blankDigits(){fiveOrigin=null;lastDigit=-1;digitAt=0;digitHand=-1}
  function guard(duration=.6){
   guardUntil=Math.max(guardUntil,t+duration);blockPose=true;emptySince=-1;restSince=-1;
   blankDigits();silencePose();spread=0;fast=false
@@ -2185,15 +2223,21 @@ const handControls=(()=>{
  }
  // 非镜像原始图像：按掌骨排列判断左右，掌缘侧转时参考模型给出的手别。
  function fingerCount(tr){
-  const h=tr.h,flags=fingers(h);
+  const h=tr.h,flags=fingers(h).slice();
   const side=Math.sign(h[5].x-h[17].x)||(tr.side==='Right'?-1:1);
   const span=Math.abs(h[5].x-h[17].x);
-  flags[0]=(h[4].x-h[3].x)*side>Math.max(.004,.08*span)&&(h[4].x-h[5].x)*side>.18*span;
+  flags[0]=tr.thumbOut=(h[4].x-h[3].x)*side>Math.max(.003,(tr.thumbOut ? .045 : .08)*span)&&(h[4].x-h[5].x)*side>(tr.thumbOut ? .12 : .18)*span;
   return flags.filter(Boolean).length
  }
  function readDigits(hands,now){
   const ob=hands.length===1&&hands[0].confidence>CONFIG.confidence?hands[0]:null;
   const n=ob?fingerCount(ob):-1;
+  if(!play&&n===5){
+   const wrist=ob.h[0];
+   if(!fiveOrigin||lastDigit!==5||digitHand!==ob.id||Math.hypot(wrist.x-fiveOrigin.x,wrist.y-fiveOrigin.y)>CONFIG.fiveDrift){
+    fiveOrigin=wrist;digitAt=now
+   }
+  }
   if(n!==lastDigit||digitHand!==(ob?.id??-1)||now-lastSeen>450){
    lastDigit=n;digitAt=now;digitHand=ob?.id??-1;return
   }
@@ -2345,6 +2389,7 @@ const handControls=(()=>{
   if(play==='count'){readDigits(hands,now);return}
   const wasBusy=pinched!==null||cradle.active;
   if(magic(hands)){
+   if(preparing&&pinched===null&&!cradle.active){blankDigits();return}
    guard(.5);pullAt=-10;U.uPalm.value=0;return
   }
   if(wasBusy)guard(.55);
@@ -2381,6 +2426,8 @@ const handControls=(()=>{
   moveWrist(hand&&Math.max(confidence(index),score)>CONFIG.confidence?hand:null,now,name==='Pointing_Up');
   if(held==='Pointing_Up'&&now-lastPoint<155&&(!hand||!text[name]||score<=CONFIG.confidence))return;
   if(!hand||!text[name]||score<=CONFIG.confidence)name='';
+  if(!name&&held&&now-poseSeen<125)return;
+  if(name)poseSeen=now;
   if(name!==candidate){candidate=name;since=now;held='';tipTarget=null;spread=0;fast=false}
   if(!name||now-since<(['Open_Palm','Closed_Fist'].includes(name)?Math.max(470,CONFIG.holdMs):CONFIG.holdMs))return;
   const pose=['Open_Palm','Closed_Fist','Victory','ILoveYou','DoubleHeart'].includes(name);
