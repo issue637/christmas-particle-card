@@ -1,5 +1,10 @@
 <!doctype html>
 <!--
+  魔法手参数（CONFIG）：One Euro minCutoff 1.0、beta 0.007，捏合 pinchOn 0.25 / 松开 pinchOff 0.4
+  抓取半径 grabRadius 0.3、最多 grabCount 300 粒，捧树 minZoom 0.6 至 maxZoom 1.6
+  测试：HTTPS 开启手势 → 捏住树上的粒子 → 移动后松手或静止 2 秒挂星 → 双掌张开缩放旋转。
+
+  互动指南：左上角「？」可随时查看十种手势操作，无需先开启摄像头。
   本次修复
   1. 触屏工具栏闲置后保持 55% 不透明度；桌面首次点击隐藏按钮只唤醒工具栏。
   2. 暗号正确后启动音乐并直接进入开场；普通贺卡仍需点击开启。
@@ -112,6 +117,12 @@ textarea{min-height:82px;max-height:24vh}
 #status:empty{display:none}
 #local{color:#b9bfca}
 #how p{display:flex;align-items:flex-start;gap:14px;margin:15px 0;line-height:1.9;color:#e8e1d4}
+#how{max-height:86vh;max-height:86dvh;scrollbar-width:thin;scrollbar-color:rgba(245,217,160,.25) transparent}
+#how h2{margin-bottom:14px}
+#how h3{font-size:16px;letter-spacing:.14em;font-weight:500;color:var(--gold);margin:20px 0 10px;padding-top:16px;border-top:1px solid var(--line)}
+#how #gestureList p{margin:9px 0;line-height:1.65;align-items:center;gap:12px}
+#how #gestureList svg{margin:0}
+#how small{display:block;color:#c5cddd;font-size:13px;line-height:1.75;margin-bottom:14px}
 #how svg{color:var(--gold);margin-top:3px}
 @media(max-width:767px),(max-aspect-ratio:1/1){
  :root{--safeT:max(env(safe-area-inset-top),16px);--safeB:max(env(safe-area-inset-bottom),18px)}
@@ -173,8 +184,8 @@ body.remember nav,body.remember #make{pointer-events:auto}
 #hands.busy:before{content:'';width:17px;height:17px;border:1px solid #f5d9a044;border-top-color:var(--gold);border-right-color:var(--gold);border-radius:50%;animation:loadRing .9s ease-in-out infinite}
 @keyframes loadRing{to{transform:rotate(360deg)}}
 body.handsEnabled #top{visibility:visible;opacity:1}
-#cameraBubble{position:absolute;right:var(--pad);bottom:calc(var(--safeB) + 116px);height:120px;width:120px;border:1px solid var(--gold);opacity:.6;border-radius:50%;overflow:hidden;background:#081728;pointer-events:none}
-#cameraBubble video,#bones{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform:scaleX(-1)}
+#cameraBubble{position:absolute;right:var(--pad);bottom:calc(var(--safeB) + 116px);height:80px;width:80px;border:1px solid var(--gold);opacity:.6;border-radius:50%;overflow:hidden;background:#081728;pointer-events:none}
+#cameraBubble video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform:scaleX(-1)}
 #gestureMessage,#handHelp{position:absolute;left:50%;transform:translateX(-50%);border:1px solid var(--line);color:var(--pale);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);background:#0a172ac9;z-index:4}
 #gestureMessage{opacity:0;bottom:calc(var(--safeB) + 70px);font-size:14px;padding:8px 17px;border-radius:20px;width:max-content;max-width:88%;transition:opacity .28s ease;pointer-events:none;text-align:center}
 #gestureMessage.visible{opacity:1}
@@ -210,6 +221,19 @@ body.handsEnabled #top{visibility:visible;opacity:1}
 #editor::-webkit-scrollbar-thumb{background:rgba(245,217,160,.25);border-radius:12px}
 #editor::-webkit-scrollbar-thumb:hover{background:rgba(245,217,160,.45)}
 @supports selector(::-webkit-scrollbar){#editor,#editor:hover{scrollbar-color:auto;scrollbar-width:auto}}
+
+
+#handHelp{width:min(402px,93vw);max-height:84dvh;overflow-y:auto}
+#handHelp p{margin:8px 0}
+.pinchDemo .upper,.pinchDemo .lower,.holdDemo .left,.holdDemo .right{transform-box:fill-box;transform-origin:center;animation:pinchMove 2.1s ease-in-out infinite alternate}
+.pinchDemo .lower{animation-name:thumbMove}
+.holdDemo .left{animation-name:leftMove}
+.holdDemo .right{animation-name:rightMove}
+@keyframes pinchMove{50%,100%{transform:translateY(3px)}}
+@keyframes thumbMove{50%,100%{transform:translateY(-3px)}}
+@keyframes leftMove{50%,100%{transform:translateX(3px)}}
+@keyframes rightMove{50%,100%{transform:translateX(-3px)}}
+#how .pinchDemo,#how .holdDemo,#handHelp .pinchDemo,#handHelp .holdDemo{width:29px;height:29px;margin-left:-4px;margin-right:-4px}
 
 </style>
 </head>
@@ -256,15 +280,17 @@ body.handsEnabled #top{visibility:visible;opacity:1}
 <button type="button" id="memory" title="回忆" aria-label="回忆" aria-pressed="false" hidden><svg viewBox="0 0 24 24"><rect x="2.5" y="4" width="19" height="16" rx="2"/><circle cx="8" cy="9" r="1.8"/><path d="m3 17 5-4 3 2 5-6 5 6"/></svg></button>
 </nav>
 <button id="make" class="tools"><svg><use href="#penIcon"/></svg>制作我的贺卡</button>
-<div id="cameraBubble" hidden><video id="cam" autoplay muted playsinline disablepictureinpicture></video><canvas id="bones" width="240" height="240"></canvas></div>
+<div id="cameraBubble" hidden><video id="cam" autoplay muted playsinline disablepictureinpicture></video></div>
 <div id="gestureMessage" role="status"></div>
 <aside id="handHelp" hidden aria-label="手势说明">
 <button type="button" class="close" aria-label="关闭手势说明"><svg><use href="#cross"/></svg></button>
 <h2>用手势点亮星光</h2>
+<p><svg class="pinchDemo" viewBox="0 0 28 28"><path class="upper" d="M25 7 14 4 5 7q-2 3 2 3l7-1 5 3"/><path class="lower" d="M25 21 15 24 5 21q-2-3 2-3l7 1 5-3"/><path d="m9 11 .7 2 2.3 1-2.3.7L9 17l-.8-2.3L6 14l2.2-1z"/></svg>捏星星：在树上捏合拇指和食指，移动后松手抛出。静止 2 秒挂星，最多 10 颗。</p>
+<p><svg class="holdDemo" viewBox="0 0 28 28"><path class="left" d="M9 24 3 18 1 8q1-2 3 0l2 7 4 2-2-5q0-2 2-1l3 6v6"/><path class="right" d="m19 24 6-6 2-10q-1-2-3 0l-2 7-4 2 2-5q0-2-2-1l-3 6v6"/><path d="m14 2-4 6h8z"/></svg>双手捧树：张开双掌，拉开或靠近调整大小，高低错开转动树。</p>
 <p><svg><use href="#palmIcon"/></svg>张开手掌，越靠近越分散。</p>
 <p><svg viewBox="0 0 24 24"><path d="M5 12V7a2 2 0 0 1 4 0v3-5a2 2 0 0 1 4 0v5-4a2 2 0 0 1 4 0v5-3a2 2 0 0 1 4 0v7l-4 6H8l-5-6q-1-3 2-3h8q2 3-3 4"/></svg>握紧拳头，收拢星尘。</p>
 <p><svg viewBox="0 0 24 24"><path d="M2 12h20M7 7l-5 5 5 5M17 7l5 5-5 5"/></svg>手掌左右移动，转动粒子。</p>
-<p><svg viewBox="0 0 24 24"><path d="M8 13 5 4q0-3 3-1l4 8 4-9q3-1 3 2l-3 9m-8-1q-6 1-2 6l3 4h7l4-6q1-6-8-4m-4 0q7 0 3 4H8"/></svg>比剪刀手，唤起回忆或变成星星。</p>
+<p><svg viewBox="0 0 24 24"><path d="M8 13 5 4q0-3 3-1l4 8 4-9q3-1 3 2l-3 9m-8-1q-6 1-2 6l3 4h7l4-6q1-6-8-4m-4 0q7 0 3 4H8"/></svg>比剪刀手，有照片时进入回忆，否则变成星星。</p>
 <p><svg viewBox="0 0 24 24"><path d="M7 14 3 11q-3 0-1 3l7 7h8l4-6V5q-2-2-3 0l-1 6q-2-4-4 0-2-4-3 0V3q-2-3-3 0z"/></svg>伸出拇指、食指和小指，变成爱心。</p>
 <p><svg><use href="#heartIcon"/></svg>双手比心，绽放粉金光环。</p>
 <p><svg viewBox="0 0 24 24"><path d="M8 14V4a2 2 0 0 1 4 0v7q3-3 4 1 5-2 4 4l-3 5H9l-6-7q0-4 5 0Z"/></svg>食指朝上，指尖拨动光尘。</p>
@@ -305,7 +331,13 @@ body.handsEnabled #top{visibility:visible;opacity:1}
 </dialog>
 <dialog id="how" aria-labelledby="howTitle">
 <button class="close" aria-label="关闭"><svg><use href="#cross"/></svg></button>
-<h2 id="howTitle">触碰星光</h2>
+<h2 id="howTitle">互动指南</h2>
+<section aria-labelledby="gestureTitle">
+<h3 id="gestureTitle">手势操作</h3>
+<small>点击右上角「手势」并允许摄像头访问。将手放在画面内，保持手势至少 0.3 秒。再次点击「手势」即可关闭。</small>
+<div id="gestureList"></div>
+</section>
+<h3>触碰星光</h3>
 <p><svg><use href="#treeIcon"/></svg>轻划拨动光尘，轻点让星光散开再汇聚。拖动可以环绕观赏，滚轮或双指捏合可以缩放。</p>
 <p><svg><use href="#starIcon"/></svg>长按画面，待星光变亮后松手，看一朵金色烟花。连续点五次树顶星星，还会有一场流星雨。</p>
 <p><svg><use href="#nameIcon"/></svg>用底部按钮变换形态。填写收件人并生成链接后，就能看到对方名字组成的星光。</p>
@@ -314,6 +346,7 @@ body.handsEnabled #top{visibility:visible;opacity:1}
 <script id="card-config" type="application/json">{}</script>
 <script type="module">
 const CONFIG={
+ minCutoff:1.0,beta:.007,pinchOn:.25,pinchOff:.4,grabRadius:.3,grabCount:300,minZoom:.6,maxZoom:1.6,
  confidence:.7,holdMs:300,cooldownMs:1200,heartDistance:.08,desktopHz:25,mobileHz:15,DEBUG:true,
  photoSize:180,photoWeight:.7,hold:6,develop:2.5,
  iterations:100000,replies:['再想想～','差一点点了','认真回忆一下哦','这都忘了？'],fog:.42,
@@ -542,7 +575,9 @@ for(const d of [editor,how]){
  d.onclose=showUI;
  d.onclick=e=>{if(e.target===d){const b=d.getBoundingClientRect();if(e.clientX<b.left||e.clientX>b.right||e.clientY<b.top||e.clientY>b.bottom)d.close()}}
 }
-$('#guideOpen').onclick=()=>how.showModal();
+// 复用首次开启时的图标与说明，阅读指南不会加载模型或请求摄像头。
+for(const row of all('#handHelp p'))$('#gestureList').append(row.cloneNode(true));
+$('#guideOpen').onclick=()=>{how.showModal();how.scrollTop=0};
 $('#make').onclick=()=>{showCard();$('#link').hidden=true;$('#status').textContent='';editor.showModal()};
 editor.addEventListener('close',()=>{answers.value=''});
 form.oninput=()=>{$('#status').textContent='';$('#link').hidden=true};
@@ -660,7 +695,11 @@ function createMusic() {
     level += (target - level) * (target > level ? .35 : .085);
     return level;
   }
-  return {prime,start, toggle, energy, get enabled() { return enabled; }, visibility};
+  function ding(){
+   if(!enabled||!ctx||document.hidden)return;
+   chime(88,ctx.currentTime+.01,.105);chime(95,ctx.currentTime+.11,.056)
+  }
+  return {ding,prime,start, toggle, energy, get enabled() { return enabled; }, visibility};
 }
 
 // 必须在用户点击事件中直接调用，iOS 才能弹出运动传感器授权请求。
@@ -935,6 +974,9 @@ const particleVertex=`
  attribute vec3 startPos, targetPos, aTint;
  attribute vec4 aSeed;
  attribute float aKind;
+ attribute float aPicked;
+ uniform vec3 uOrb,uVelocity;
+ uniform float uGrip,uThrow,uLift,uHang;
  uniform float uPalm,uPull;
  uniform float uReveal, uTime, uProgress, uIntro, uTree, uName, uBurst, uShake, uDpr, uPoint, uBeat, uAngle, uSpread;
  uniform vec2 uExtent;
@@ -992,12 +1034,25 @@ const particleVertex=`
    }
    pos+=.54*push/(1.+length(push)*.77);
    vec4 view=modelViewMatrix*vec4(pos,1.);
+   float caught=aPicked*uGrip;
+   if(caught>0.){
+    float age=max(0.,uThrow);
+    float yaw=phase*5.+uTime*1.3;
+    float radius=(.05+.14*aSeed.w*4.)*(1.+.08*sin(uTime*3.));
+    vec3 sphere=vec3(cos(yaw),sin(phase*11.),sin(yaw))*radius;
+    vec3 scatterDir=normalize(vec3(sin(phase*4.),cos(phase*9.),cos(phase*4.)));
+    vec3 flight=uVelocity*(1.-exp(-age*2.))*.53+scatterDir*(1.-exp(-age*2.8))*(.27+.49*aSeed.x);
+    flight.y-=age*age*.7;
+    vec3 world=uOrb+sphere+flight*(1.-uHang);
+    view=mix(view,viewMatrix*vec4(world,1.),caught);
+   }
    gl_Position=projectionMatrix*view;
    float blink=.68+.32*sin(uTime*aSeed.y+phase);
    float factor=mix(.62,1.,uSpread);
    gl_PointSize=max(1.,aSeed.x*uDpr*uPoint*factor*(12./max(2.,-view.z))*(.87+.22*blink));
    gl_PointSize=mix(gl_PointSize,uPhotoDot*uDpr*(.78+.16*aSeed.x),uColorMix);
    float level=mix(.145,.245,uSpread)*(.48+aSeed.x*.3)*blink;
+   level*=1.+.3*uLift+caught*(.7+.16*sin(uTime*3.));
    level*=1.+star*1.25+.15*ring;
    level*=1.-.55*uName;
    if(aKind==1.)level*=1.+.45*uTree;
@@ -1080,6 +1135,7 @@ async function launch(){
  const U={};
  for(const [key,value] of Object.entries({
   uColorMix:0,uPhotoPhase:-1,uPhotoSize:new THREE.Vector2(),uPhotoY:0,uPhotoDot:1,uPhotoWeight:CONFIG.photoWeight,
+  uGrip:0,uThrow:-1,uHang:0,uLift:0,uOrb:new THREE.Vector3(),uVelocity:new THREE.Vector3(),
   uPalm:0,uPull:0,
   uReveal:1,uTime:0,uProgress:0,uIntro:1,uTree:0,uName:0,uBurst:0,uDpr:1,uPoint:1,uBeat:0,uAngle:0,uSpread:0,uShake:10,
   uTouches:touches,uRays:rays,uExtent:new THREE.Vector2()
@@ -1430,10 +1486,10 @@ prepareLock();
  $('#begin').onclick=()=>start();
 // 手势识别只在点击启用后启动。每次打开拥有独立的资源和取消标记。
 const handControls=(()=>{
- const button=$('#hands'),preview=$('#cameraBubble'),video=$('#cam'),bones=$('#bones'),pen=bones.getContext('2d');
+ const button=$('#hands'),preview=$('#cameraBubble'),video=$('#cam');
  const help=$('#handHelp'),message=$('#gestureMessage');
  const visionURL='https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
- const modelURL='https://storage.googleapis.com/mediapipe-models/gesture_recognizer/gesture_recognizer/float16/1/gesture_recognizer.task';
+ const modelURL='https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
  const pivot=new THREE.Group();scene.add(pivot);pivot.add(points);
  let job=null,shown=false,helpTimer,toastTimer,rotation=0,spread=0,fast=false,lastSeen=-1;
  const connections=[[0,1,2,3,4],[0,5,6,7,8],[5,9,10,11,12],[9,13,14,15,16],[13,17,18,19,20],[17,0]];
@@ -1484,14 +1540,17 @@ const handControls=(()=>{
  }
  function closeTask(task){try{task?.close()}catch{}}
  function stop(){
-  const old=job;job=null;
+  const old=job;job=null;cradle.active=false;cradle.until=-1;pinched=null;
+  if(grasp)releaseOrb();
+  for(const tr of tracks){tr.last=-10;tr.filters=[];tr.fade=0}
+  handCloud.visible=false;tail.length=0;
   if(old){
    old.abort.abort();clearTimeout(old.timeout);
    old.stream?.getTracks().forEach(track=>track.stop());
    closeTask(old.task);old.task=null;old.model=null;old.files=null
   }
   button.querySelector('span').textContent='手势';video.pause();video.srcObject=null;preview.hidden=true;
-  pen.clearRect(0,0,240,240);button.classList.remove('busy');button.setAttribute('aria-pressed','false');
+  button.classList.remove('busy');button.setAttribute('aria-pressed','false');
   body.classList.remove('handsEnabled');dismiss();resetPose();cooldown.clear();halo.visible=false;haloStart=-10;
   message.classList.remove('visible');showUI()
  }
@@ -1502,7 +1561,7 @@ const handControls=(()=>{
  async function createTask(token,delegate){
   if(job!==token)return;
   try{
-   const task=await token.GestureRecognizer.createFromOptions(token.files,{
+   const task=await token.HandLandmarker.createFromOptions(token.files,{
     baseOptions:{modelAssetBuffer:token.model.slice(),delegate},runningMode:'VIDEO',numHands:2
    });
    if(job!==token){closeTask(task);return}
@@ -1545,15 +1604,15 @@ const handControls=(()=>{
      token.stage='手势组件';button.querySelector('span').textContent='组件';
      const vision=source?await import(source+'vision_bundle.mjs'):await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14');
      if(job!==token)return;
-     token.GestureRecognizer=vision.GestureRecognizer;
+     token.HandLandmarker=vision.HandLandmarker;
      const wasm=source?source+'wasm':visionURL+'/wasm';
      token.stage='手势模型';button.querySelector('span').textContent='模型';
      if(!token.model){
-      const response=await fetch(source?source+'gesture_recognizer.task':modelURL,{signal:token.abort.signal});
+      const response=await fetch(source?source+'hand_landmarker.task':modelURL,{signal:token.abort.signal});
       if(!response.ok)throw Error('HTTP '+response.status);
       const data=new Uint8Array(await response.arrayBuffer());
       if(job!==token)return;
-      if(data.length!==8373440||data[2]!==80||data[3]!==75)throw Error('Invalid gesture model');
+      if(data.length!==7819105||data[2]!==80||data[3]!==75)throw Error('Invalid gesture model');
       token.model=data
      }
      token.stage='识别引擎';button.querySelector('span').textContent='启动';
@@ -1587,15 +1646,273 @@ const handControls=(()=>{
   }
  }
  button.onclick=enable;
- function drawBones(list){
-  pen.clearRect(0,0,240,240);pen.strokeStyle='#ffdfa2';pen.fillStyle='#fff1cc';pen.lineWidth=2;
-  const k=240/Math.min(video.videoWidth,video.videoHeight);
-  for(const hand of list){
-   const pts=hand.map(p=>[120+(p.x-.5)*video.videoWidth*k,120+(p.y-.5)*video.videoHeight*k]);
-   for(const path of connections){pen.beginPath();for(const i of path)pen.lineTo(...pts[i]);pen.stroke()}
-   for(const p of pts){pen.beginPath();pen.arc(...p,2.7,0,TAU);pen.fill()}
+ // One Euro Filter：在像素尺度估算速度，慢动作抑制噪声，快速移动降低延迟。
+ class Euro {
+  step(raw,dt,unit){
+   if(this.raw===undefined){this.d=0;this.x=this.raw=raw;return raw}
+   const alpha=f=>1/(1+1/(TAU*f*dt));
+   this.d+=alpha(1)*((raw-this.raw)*unit/dt-this.d);
+   this.raw=raw;
+   this.x+=alpha(CONFIG.minCutoff+CONFIG.beta*Math.abs(this.d))*(raw-this.x);
+   return this.x
   }
  }
+ const V=()=>new THREE.Vector3();
+ const tracks=[0,1].map(id=>({id,seen:-1,filters:[],h:null,world:Array.from({length:21},V),confidence:0,fade:0}));
+ const segments=connections.flatMap(path=>path.slice(1).map((v,i)=>[path[i],v]));
+ const mapPoint=p=>{
+  const side=Math.min(video.videoWidth,video.videoHeight);
+  const pixels=Math.min(innerWidth,innerHeight)/side;
+  return {x:.5+(.5-p.x)*video.videoWidth*pixels/innerWidth,y:.5+(p.y-.5)*video.videoHeight*pixels/innerHeight}
+ };
+ function plane(p,v){
+  const screen=mapPoint(p);
+  pointer.set(2*screen.x-1,1-2*screen.y);raycaster.setFromCamera(pointer,camera);
+  camera.getWorldDirection(dir);
+  const z=center.set(0,offset,0).sub(camera.position).dot(dir);
+  return raycaster.ray.at(z/Math.max(.01,dir.dot(raycaster.ray.direction)),v)
+ }
+ function trackHands(r,now){
+  const free=tracks.slice(),matched=[];
+  const raw=r.landmarks||[],pairs=[];
+  for(let i=0;i<raw.length;i++)for(const tr of tracks){
+   const w=tr.h?.[0],p=raw[i][0];
+   const cost=w&&now-tr.seen<380?Math.hypot(w.x-p.x,w.y-p.y):2;
+   pairs.push({i,tr,cost})
+  }
+  const used=new Set();
+  for(const {i,tr} of pairs.sort((a,b)=>a.cost-b.cost)){
+   if(used.has(i)||!free.includes(tr))continue;
+   free.splice(free.indexOf(tr),1);used.add(i);
+   if(now-tr.seen>300||!tr.filters.length)tr.filters=Array.from({length:63},()=>new Euro());
+   const dt=clamp((now-tr.seen)/1000,.004,.16);
+   tr.seen=now;tr.last=t;tr.confidence=(r.handednesses||r.handedness)?.[i]?.[0]?.score??1;
+   tr.h=raw[i].map((p,k)=>({
+    x:tr.filters[3*k].step(p.x,dt,video.videoWidth),
+    y:tr.filters[3*k+1].step(p.y,dt,video.videoHeight),
+    z:tr.filters[3*k+2].step(p.z||0,dt,video.videoWidth)
+   }));
+   tr.h.forEach((p,k)=>plane(p,tr.world[k]));
+   tr.gesture=r.gestures?.[i]?.[0]||classify(tr);
+   matched.push(tr)
+  }
+  return matched.sort((a,b)=>a.id-b.id)
+ }
+ const dist=(a,b)=>Math.hypot((a.x-b.x)*video.videoWidth,(a.y-b.y)*video.videoHeight);
+ function fingers(h){
+  const open=[dist(h[4],h[9])>1.13*dist(h[3],h[9])&&dist(h[4],h[5])>.54*dist(h[5],h[17])];
+  for(const j of [8,12,16,20]){
+   const a=h[j-3],b=h[j-2],c=h[j];
+   open.push(dist(a,c)>.88*(dist(a,b)+dist(b,c))&&dist(c,h[0])>1.09*dist(b,h[0]))
+  }
+  return open
+ }
+ function classify(tr){
+  const h=tr.h,[thumb,index,middle,ring,pinky]=fingers(h);
+  let name='None';
+  if(index&&middle&&ring&&pinky)name='Open_Palm';
+  else if(thumb&&index&&pinky&&!middle&&!ring)name='ILoveYou';
+  else if(index&&middle&&!ring&&!pinky)name='Victory';
+  else if(index&&!middle&&!ring&&!pinky&&h[8].y<h[6].y)name='Pointing_Up';
+  else if(!index&&!middle&&!ring&&!pinky)name=thumb&&h[4].y<h[5].y&&h[4].y<h[3].y?'Thumb_Up':'Closed_Fist';
+  return {categoryName:name,score:tr.confidence}
+ }
+ // 两只手的骨架、短拖尾、光丝和捏星尾迹使用一个动态顶点缓冲区。
+ const capacity=3400,coords=new Float32Array(capacity*3),appearance=new Float32Array(capacity*2);
+ const mistGeo=new THREE.BufferGeometry();
+ mistGeo.setAttribute('position',new THREE.BufferAttribute(coords,3));
+ mistGeo.setAttribute('styleData',new THREE.BufferAttribute(appearance,2));
+ const handCloud=new THREE.Points(mistGeo,new THREE.ShaderMaterial({
+  transparent:true,blending:THREE.AdditiveBlending,depthWrite:false,depthTest:false,
+  uniforms:{ratio:{value:1}},
+  vertexShader:`attribute vec2 styleData; uniform float ratio; varying float intensity;
+   void main(){gl_Position=projectionMatrix*viewMatrix*vec4(position,1.);gl_PointSize=styleData.x*ratio;intensity=styleData.y;}`,
+  fragmentShader:`varying float intensity;
+   void main(){vec2 d=gl_PointCoord*2.-1.;float q=dot(d,d);gl_FragColor=vec4(1.,.79,.44,intensity*exp(-4.6*q)*(1.-smoothstep(.65,1.,q)));}`
+ }));
+ handCloud.frustumCulled=false;handCloud.visible=false;scene.add(handCloud);
+ let count=0;
+ function ink(x,y,z,size,a){
+  if(count>=capacity)return;
+  coords[count*3]=x;coords[count*3+1]=y;coords[count*3+2]=z;
+  appearance[count*2]=size;appearance[count*2+1]=a;count++
+ }
+ const perHand=21+segments.length*8;
+ for(const tr of tracks){
+  tr.history=Array.from({length:6},()=>({at:-1,xyz:new Float32Array(perHand*3)}));
+  tr.seed=Float32Array.from({length:perHand*3},()=>ran()*2-1);tr.snap=-1
+ }
+ function traceHands(dt){
+  count=0;
+  for(const tr of tracks){
+   const alive=job&&tr.h&&t-tr.last<.16;
+   tr.fade=clamp(tr.fade+dt*(alive?3.5:-2.4));
+   if(!tr.fade)continue;
+   const alpha=ease(tr.fade),scatter=(1-alpha)*.86;
+   const save=t-tr.snap>=.029;
+   if(save){tr.snap=t;tr.history.unshift(tr.history.pop());tr.history[0].at=t}
+   let k=0;
+   const emit=(a,b=a,f=0)=>{
+    const x=a.x+(b.x-a.x)*f+tr.seed[k*3]*scatter;
+    const y=a.y+(b.y-a.y)*f+tr.seed[k*3+1]*scatter;
+    const z=a.z+(b.z-a.z)*f+tr.seed[k*3+2]*scatter;
+    ink(x,y,z,k<21?7.2:3.4,.7*alpha);
+    if(save){const v=tr.history[0].xyz;v[3*k]=x;v[3*k+1]=y;v[3*k+2]=z}
+    k++
+   };
+   for(const p of tr.world)emit(p);
+   for(const [i,j] of segments)for(let n=1;n<=8;n++)emit(tr.world[i],tr.world[j],n/9);
+   for(const frame of tr.history){
+    const age=t-frame.at;if(age<=0||age>.15)continue;
+    const v=frame.xyz;
+    for(let i=0;i<perHand;i++)ink(v[3*i],v[3*i+1],v[3*i+2],i<21?5:2.5,.19*alpha*(1-age/.15))
+   }
+  }
+  if(cradle.active){
+   for(const tr of tracks)for(let j=0;j<3;j++){
+    const p=tr.world[9],dest=branch.set(0,offset+(j-1)*scale*.7,0);
+    for(let i=0;i<64;i++){
+     const u=i/64,wave=Math.sin(Math.PI*u);
+     ink(p.x+(dest.x-p.x)*u,p.y+(dest.y-p.y)*u+wave*.24*Math.sin(3*u+j+t),p.z+(dest.z-p.z)*u,2.5,.08+.06*Math.sin(8*u+j+t))
+    }
+   }
+  }
+  for(const e of tail){
+   const a=1-(t-e.at)/.32;if(a>0)ink(e.x,e.y,e.z,10*a+2,.37*a)
+  }
+  handCloud.visible=count>0;
+  if(count){
+   handCloud.material.uniforms.ratio.value=dpr;
+   mistGeo.setDrawRange(0,count);
+   for(const attr of Object.values(mistGeo.attributes)){attr.clearUpdateRanges();attr.addUpdateRange(0,count*attr.itemSize);attr.needsUpdate=true}
+  }
+ }
+ const branch=V(),test=V(),pin=V(),tail=[],picked=new Float32Array(N);
+ geo.setAttribute('aPicked',new THREE.BufferAttribute(picked,1));
+ const ornaments=new THREE.BufferGeometry(),starsXYZ=new Float32Array(30);
+ ornaments.setAttribute('position',new THREE.BufferAttribute(starsXYZ,3));ornaments.setDrawRange(0,0);
+ const pendants=new THREE.Points(ornaments,new THREE.ShaderMaterial({
+  transparent:true,depthWrite:false,depthTest:false,blending:THREE.AdditiveBlending,
+  uniforms:{size:{value:1},now:{value:0}},
+  vertexShader:`uniform float size,now;
+   void main(){vec4 v=modelViewMatrix*vec4(position,1.);gl_Position=projectionMatrix*v;gl_PointSize=size*(1.+.065*sin(2.*now+position.y))*12./max(1.,-v.z);}`,
+  fragmentShader:`void main(){
+   vec2 p=gl_PointCoord*2.-1.;float a=atan(p.x,-p.y);
+   float sector=abs(mod(a+.628319,1.256637)-.628319);
+   float edge=.27/cos(1.17-sector);
+   float r=length(p);float glow=exp(-4.*r*r);
+   gl_FragColor=vec4(1.,.71,.29,.85*(1.-smoothstep(edge-.03,edge+.03,r))+.32*glow);
+  }`
+ }));
+ pendants.frustumCulled=false;points.add(pendants);let hung=0;
+ const cradle={active:false,until:-1,base:0,angle:0,zoom:1,want:1};
+ let grasp=null,thrown=-10,pinched=null;
+ function collect(p){
+  const pool=[],ids=geo.index?.array;
+  points.updateWorldMatrix(true,false);camera.getWorldDirection(dir);
+  for(let k=0;k<(ids?ids.length:N);k++){
+   const i=ids?ids[k]:k;if(geo.attributes.aKind.array[i]>1)continue;
+   test.fromArray(shapes[0],3*i).applyMatrix4(points.matrixWorld).sub(p);
+   const z=test.dot(dir),d2=Math.max(0,test.lengthSq()-z*z);
+   if(d2<CONFIG.grabRadius**2)pool.push({i,d2})
+  }
+  pool.sort((a,b)=>a.d2-b.d2);
+  if(!pool.length)return false;
+  picked.fill(0);
+  for(let j=0;j<Math.min(pool.length,CONFIG.grabCount);j++)picked[pool[j].i]=1;
+  geo.attributes.aPicked.needsUpdate=true;
+  grasp={since:t,at:t,anchor:p.clone(),start:t,last:p.clone(),velocity:V()};
+  thrown=-10;U.uThrow.value=-1;U.uOrb.value.copy(p);toast('捏住 · 移动星光');
+  return true
+ }
+ function releaseOrb(hang=false){
+  if(!grasp)return;
+  if(hang){
+   let nearest=Infinity,index=0;
+   for(let i=0;i<N;i++){
+    if(geo.attributes.aKind.array[i]>1)continue;
+    const d=test.fromArray(shapes[0],3*i).applyMatrix4(points.matrixWorld).distanceToSquared(grasp.last);
+    if(d<nearest){nearest=d;index=i}
+   }
+   if(hung===10)starsXYZ.copyWithin(0,3);
+   else hung++;
+   starsXYZ.set(shapes[0].subarray(index*3,index*3+3),(hung-1)*3);
+   ornaments.attributes.position.needsUpdate=true;ornaments.setDrawRange(0,hung);
+   toast('星星已挂好 · '+hung+' / 10');music.ding()
+  }
+  U.uVelocity.value.copy(grasp.velocity).clampLength(0,5);
+  if(hang)U.uVelocity.value.set(0,0,0);
+  U.uOrb.value.copy(grasp.last);
+  U.uHang.value=hang?1:0;thrown=t;grasp=null
+ }
+ function silencePose(){held=candidate='';tipTarget=null;spread=0;fast=false;wristSince=null}
+ function magic(hands){
+  const valid=hands.filter(tr=>tr.confidence>CONFIG.confidence);
+  if(state!=='idle'||shape!==0){releaseOrb();pinched=null;cradle.active=false;cradle.until=-1;return false}
+  if(valid.length===2&&valid.every(tr=>fingers(tr.h).every(Boolean))){
+
+   const dx=(valid[0].h[0].x-valid[1].h[0].x)*video.videoWidth;
+   const dy=(valid[0].h[0].y-valid[1].h[0].y)*video.videoHeight;
+   const angle=Math.atan2(dy,dx);
+   if(!cradle.active){
+    releaseOrb();pinched=null;cradle.active=true;cradle.angle=angle;cradle.base=pivot.rotation.y;
+    toast('双手张开 · 捧起圣诞树')
+   }
+   cradle.until=t+1;
+   const angleDelta=angle-cradle.angle;
+   rotation=cradle.base+Math.atan2(Math.sin(angleDelta),Math.cos(angleDelta))*1.45;
+   cradle.want=clamp(Math.hypot(dx,dy)/video.videoWidth/.42,CONFIG.minZoom,CONFIG.maxZoom);
+   silencePose();return true
+  }
+  cradle.active=false;
+  let tr=valid.find(o=>o.id===pinched);
+  if(pinched!==null&&!tr&&t-tracks[pinched].last<.12&&hands.length===0){silencePose();return true}
+  const gap=o=>dist(o.h[4],o.h[8])/Math.max(1,dist(o.h[5],o.h[17]));
+  if(pinched!==null&&(!tr||gap(tr)>CONFIG.pinchOff)){
+   releaseOrb();pinched=null
+  }
+  if(pinched===null){
+   tr=valid.find(o=>gap(o)<CONFIG.pinchOn);
+   if(!tr)return false;
+   pinched=tr.id;tr.hung=false
+  }
+  silencePose();
+  pin.copy(tr.world[4]).lerp(tr.world[8],.5);
+  if(!grasp&&!tr.hung)collect(pin);
+  if(grasp){
+   const dt=Math.max(.016,t-grasp.at);
+   grasp.velocity.lerp(test.copy(pin).sub(grasp.last).multiplyScalar(1/dt),.42);
+   grasp.last.copy(pin);grasp.at=t;
+   if(pin.distanceTo(grasp.anchor)>.16){grasp.anchor.copy(pin);grasp.since=t}
+   if(t-grasp.since>=2){releaseOrb(true);tr.hung=true}
+  }
+  return true
+ }
+ function animateMagic(dt){
+  if(!job||t-(tracks[0].last??-5)>.25&&t-(tracks[1].last??-5)>.25){
+   if(grasp)releaseOrb();pinched=null;cradle.active=false
+  }
+  if(state!=='idle'||shape!==0){releaseOrb();cradle.active=false;cradle.until=-1;pinched=null}
+  if(t>cradle.until)cradle.want=1;
+  cradle.zoom=THREE.MathUtils.lerp(cradle.zoom,cradle.want,1-Math.exp(-dt*4.6));
+  points.scale.setScalar(scale*cradle.zoom);
+  U.uLift.value+=((cradle.active?1:0)-U.uLift.value)*(1-Math.exp(-dt*4));
+  if(grasp){
+   U.uOrb.value.lerp(grasp.last,1-Math.exp(-dt*29));
+   U.uGrip.value=ease(clamp((t-grasp.start)/.32));
+   const p=U.uOrb.value;tail.push({x:p.x,y:p.y,z:p.z,at:t})
+  }else{
+   const age=t-thrown;
+   U.uThrow.value=age;U.uGrip.value=age<2?1-ease(clamp((age-.33)/1.67)):0
+  }
+  while(tail.length&&t-tail[0].at>.32)tail.shift();
+  pendants.visible=hung>0&&U.uTree.value>.9;
+  pendants.material.uniforms.now.value=t;
+  pendants.material.uniforms.size.value=dpr*32*scale*cradle.zoom;
+  traceHands(dt)
+ }
+
+
  function trigger(name){
   if(name==='Thumb_Up')fx.fire(starPosition());
   if(name==='Victory'){if(prepared)memoryButton.click();else morph(4)}
@@ -1632,8 +1949,7 @@ const handControls=(()=>{
  }
  function pointAtFinger(p,now){
   // 复用圆形预览的居中裁剪和前置镜像变换，按屏幕比例投影。
-  const side=Math.min(video.videoWidth,video.videoHeight);
-  const x=clamp(.5+(.5-p.x)*video.videoWidth/side),y=clamp(.5+(p.y-.5)*video.videoHeight/side);
+  const mapped=mapPoint(p),x=clamp(mapped.x),y=clamp(mapped.y);
   if(!lastStableTip||now-lastPoint>200)lastStableTip={x,y};
   const dx=x-lastStableTip.x,dy=y-lastStableTip.y,d=Math.hypot(dx,dy);
   if(d>.003){
@@ -1646,8 +1962,10 @@ const handControls=(()=>{
  }
 
  function result(r,now){
-  const list=r.landmarks||[];drawBones(list);
-  const index=primary(list,now),first=r.gestures?.[index]?.[0],confidence=i=>(r.handedness||r.handednesses)?.[i]?.[0]?.score??r.gestures?.[i]?.[0]?.score??0;
+  const hands=trackHands(r,now);
+  if(magic(hands))return;
+  const list=hands.map(tr=>tr.h);
+  const index=primary(list,now),first=hands[index]?.gesture,confidence=i=>hands[i]?.confidence??0;
   let name=first?.categoryName||'',score=first?.score||0;
   const near=i=>Math.hypot(list[0][i].x-list[1][i].x,list[0][i].y-list[1][i].y)<CONFIG.heartDistance;
   if(list.length===2&&near(4)&&near(8)){
@@ -1684,7 +2002,7 @@ const handControls=(()=>{
    token.next=Math.max(ms+interval*.75,token.next+interval);
    
    try{
-    const r=token.task.recognizeForVideo(video,performance.now());
+    const r=token.task.detectForVideo(video,performance.now());
     if(lastSeen>=0&&ms-lastSeen>450)resetPose();
     result(r,ms);lastSeen=ms;
    }catch(err){
@@ -1696,6 +2014,7 @@ const handControls=(()=>{
    }
   }
   if(ms-lastSeen>450||editor.open||how.open)resetPose();
+  animateMagic(dt);
   pivot.rotation.y=THREE.MathUtils.lerp(pivot.rotation.y,rotation,.1);
   pivot.updateMatrixWorld(true);
   const target=state==='idle'?spread:0;
@@ -1718,9 +2037,9 @@ const handControls=(()=>{
   halo.visible=t-haloStart<2.4;
   if(halo.visible){halo.position.set(0,offset,0);halo.scale.setScalar(scale);halo.material.uniforms.age.value=t-haloStart;halo.material.uniforms.px.value=dpr}
  }
- document.addEventListener('visibilitychange',()=>{if(document.hidden){resetPose();lastSeen=-1;pen.clearRect(0,0,240,240)}});
+ document.addEventListener('visibilitychange',()=>{if(document.hidden){resetPose();lastSeen=-1;cradle.active=false;cradle.until=-1;pinched=null;if(grasp)releaseOrb();for(const tr of tracks){tr.last=-10;tr.filters=[];tr.fade=0}handCloud.visible=false}});
  window.addEventListener('pagehide',stop);
- return {update,pivot}
+ return {update,pivot,get cradling(){return cradle.active||t<cradle.until}}
 })();
 
 
@@ -1761,8 +2080,9 @@ const handControls=(()=>{
   bloom.strength=(CONFIG.bloom.strength+heat*2.4)*(1-.83*U.uColorMix.value);
   U.uBeat.value=music.energy();
   // 视角使用阻尼恢复，保留拖拽后的方位，名字在自动环绕时跟随镜头。
-  const activeOrbit=dragging||state==="intro"?0:ease(clamp((t-releaseAt)/1.6));
+  const activeOrbit=handControls.cradling||dragging||state==="intro"?0:ease(clamp((t-releaseAt)/1.6));
   orbitGain+=(activeOrbit-orbitGain)*(1-Math.exp(-dt*2.6));
+  if(handControls.cradling)orbitGain=0;
   const delta=CONFIG.orbit*(1+.18*Math.sin(t*.43))*dt*orbitGain;
   const lift=.19*Math.sin(t*.44);
   if(!memory)camera.position.applyAxisAngle(axis,delta);
@@ -5632,3 +5952,5 @@ return fallback.parts;
 <!-- 回忆模式测试：上传照片 → 设置暗号 → 导出文件 → 打开 → 解锁 → 点击“回忆” → 核对配文并等待自动回树。 -->
 
 <!-- 手势测试：请在 localhost 或 https 环境下打开。点击开启 → 进入 idle → 点击手势 → 允许摄像头 → 依次测试张掌、握拳、左右移动、剪刀手、爱心、双手比心、食指、点赞 → 切换后台暂停 → 再点手势关闭。 -->
+
+<!-- 魔法手测试：HTTPS 或 localhost → 启用手势 → 移动双手 → 树上捏合并松开 → 静置 2 秒挂星 → 双掌张合与转动 → 放下双手观察复位。 -->

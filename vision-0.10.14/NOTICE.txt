@@ -5,3 +5,6 @@ Gesture Recognizer model (float16, version 1), Google MediaPipe
 Source: https://storage.googleapis.com/mediapipe-models/gesture_recognizer/gesture_recognizer/float16/1/gesture_recognizer.task
 MD5 (base64): Tb9IXEcyB2URAKGJU0PzWg==
 All assets are distributed unmodified.
+Hand Landmarker model (float16, version 1), Google MediaPipe
+Source: https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task
+MD5 (base64): FTGEMOo4UWcP6ZFBFqnPrQ==
